@@ -16,6 +16,8 @@ export type LedgerEntry = {
   note: string;
   occurredAt: string;
   deviceModel: string;
+  updatedAt?: string;
+  updatedByDevice?: string;
 };
 
 export type LedgerData = {
@@ -38,6 +40,22 @@ export function getPersonBalance(personId: string, entries: LedgerEntry[]) {
   return entries
     .filter((entry) => entry.personId === personId)
     .reduce((balance, entry) => balance + (entry.kind === "debt" ? entry.amount : -entry.amount), 0);
+}
+
+export function settlementMovementForBalance(balance: number) {
+  if (!Number.isFinite(balance) || balance === 0) return null;
+  return { kind: balance > 0 ? "payment" as const : "debt" as const, amount: Math.abs(balance), note: "المبلغ المخلص" };
+}
+
+export function updateLedgerEntry(entry: LedgerEntry, amount: number, note: string, deviceModel: string, updatedAt = new Date().toISOString()): LedgerEntry {
+  return { ...entry, amount, note: note.trim(), updatedAt, updatedByDevice: deviceModel };
+}
+
+export function removePersonFromLedger(data: LedgerData, personId: string): LedgerData {
+  return {
+    people: data.people.filter((person) => person.id !== personId),
+    entries: data.entries.filter((entry) => entry.personId !== personId),
+  };
 }
 
 export function formatAmount(value: number) {

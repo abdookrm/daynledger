@@ -115,7 +115,7 @@ export function CalculatorSheet({ visible, onClose, onUse, palette }: { visible:
   </Sheet>;
 }
 
-export function PersonHistorySheet({ visible, person, entries, balance, onClose, onAdd, onDelete, palette }: { visible: boolean; person: Person | null; entries: LedgerEntry[]; balance: number; onClose: () => void; onAdd: () => void; onDelete: (entry: LedgerEntry) => void; palette: Palette }) {
+export function PersonHistorySheet({ visible, person, entries, balance, onClose, onAdd, onEdit, onEditName, onDeletePerson, onSettle, onDelete, palette }: { visible: boolean; person: Person | null; entries: LedgerEntry[]; balance: number; onClose: () => void; onAdd: () => void; onEdit: (entry: LedgerEntry) => void; onEditName: () => void; onDeletePerson: () => void; onSettle: () => void; onDelete: (entry: LedgerEntry) => void; palette: Palette }) {
   const ordered = useMemo(() => [...entries].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [entries]);
   return <Sheet visible={visible && !!person} onClose={onClose} title="تفاصيل الحساب" palette={palette}>
     <View style={[styles.personHero, { backgroundColor: palette.card, borderColor: palette.border }]}>
@@ -123,19 +123,25 @@ export function PersonHistorySheet({ visible, person, entries, balance, onClose,
       <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontSize: 17, fontWeight: "800", textAlign: "right" }}>{person?.name}</Text><Text style={{ color: palette.muted, fontSize: 12, textAlign: "right", marginTop: 5 }}>{person?.direction === "receivable" ? "مستحق لي" : "مطلوب مني"}</Text></View>
       <Text style={{ color: person?.direction === "receivable" ? palette.green : palette.red, fontSize: 16, fontWeight: "800" }}>{formatAmount(balance)}</Text>
     </View>
+    <View style={styles.personActions}>
+      <Pressable onPress={onEditName} style={[styles.personAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="create-outline" size={16} color={palette.green} /><Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>تعديل الاسم</Text></Pressable>
+      <Pressable onPress={onDeletePerson} style={[styles.personAction, { backgroundColor: palette.paleRed, borderColor: palette.paleRed }]}><Ionicons name="trash-outline" size={16} color={palette.red} /><Text style={{ color: palette.red, fontSize: 12, fontWeight: "700" }}>حذف الشخص</Text></Pressable>
+    </View>
     <View style={styles.historyHeader}><Text style={{ color: palette.text, fontWeight: "800", fontSize: 15 }}>سجل الحركات</Text><Pressable onPress={onAdd} style={styles.addSmall}><Ionicons name="add" size={17} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>حركة جديدة</Text></Pressable></View>
     <ScrollView style={{ maxHeight: 330 }} showsVerticalScrollIndicator={false}>
       {ordered.length === 0 ? <View style={styles.emptyHistory}><Ionicons name="receipt-outline" size={24} color={palette.muted} /><Text style={{ color: palette.muted, marginTop: 8 }}>لا توجد حركات بعد</Text></View> : ordered.map((entry) => <View key={entry.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
-        <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "right" }}>{entry.kind === "debt" ? "مبلغ مضاف" : "سداد"}{entry.note ? ` · ${entry.note}` : ""}</Text><Text style={{ color: palette.muted, fontSize: 11, textAlign: "right", marginTop: 4 }}>{formatDateTime(entry.occurredAt)} · {entry.deviceModel}</Text></View>
-        <View style={{ alignItems: "flex-end", gap: 7 }}><Text style={{ color: entry.kind === "debt" ? palette.green : palette.red, fontWeight: "800" }}>{entry.kind === "debt" ? "+" : "−"}{formatAmount(entry.amount)}</Text><Pressable onPress={() => onDelete(entry)} hitSlop={8}><Ionicons name="trash-outline" size={16} color={palette.muted} /></Pressable></View>
+        <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "right" }}>{entry.kind === "debt" ? "مبلغ مضاف" : "سداد"}{entry.note ? ` · ${entry.note}` : ""}</Text><Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 4 }}>{formatDateTime(entry.occurredAt)} · {entry.deviceModel}</Text>{entry.updatedAt && <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>عُدلت {formatDateTime(entry.updatedAt)} · {entry.updatedByDevice}</Text>}</View>
+        <View style={{ alignItems: "flex-end", gap: 7 }}><Text style={{ color: entry.kind === "debt" ? palette.green : palette.red, fontWeight: "800" }}>{entry.kind === "debt" ? "+" : "−"}{formatAmount(entry.amount)}</Text><View style={styles.entryActions}><Pressable onPress={() => onEdit(entry)} hitSlop={8} accessibilityLabel="تعديل الحركة"><Ionicons name="create-outline" size={17} color={palette.green} /></Pressable><Pressable onPress={() => onDelete(entry)} hitSlop={8} accessibilityLabel="حذف الحركة"><Ionicons name="trash-outline" size={16} color={palette.muted} /></Pressable></View></View>
       </View>)}
     </ScrollView>
+    {balance === 0 ? <View style={[styles.settledBanner, { backgroundColor: palette.paleGreen }]}><Ionicons name="checkmark-circle-outline" size={18} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700", fontSize: 13 }}>الحساب مسدد بالكامل</Text></View> : <ActionButton title={`تحديد كمسدد · ${formatAmount(Math.abs(balance))}`} onPress={onSettle} palette={palette} />}
   </Sheet>;
 }
 
-export function SyncInfoSheet({ visible, onClose, palette }: { visible: boolean; onClose: () => void; palette: Palette }) {
+export function SyncInfoSheet({ visible, onClose, storageStatus, palette }: { visible: boolean; onClose: () => void; storageStatus: "loading" | "saving" | "saved" | "error"; palette: Palette }) {
+  const storageError = storageStatus === "error";
   return <Sheet visible={visible} onClose={onClose} title="الحفظ والمزامنة" palette={palette}>
-    <View style={[styles.syncBanner, { backgroundColor: palette.paleGreen }]}><Ionicons name="phone-portrait-outline" size={24} color={palette.green} /><View style={{ flex: 1 }}><Text style={{ color: palette.green, fontWeight: "800", textAlign: "right" }}>الحفظ على هذا الجهاز مفعّل</Text><Text style={{ color: palette.muted, textAlign: "right", fontSize: 12, marginTop: 4 }}>يمكن استخدام السجل دون اتصال بالإنترنت.</Text></View></View>
+    <View style={[styles.syncBanner, { backgroundColor: storageError ? palette.paleRed : palette.paleGreen }]}><Ionicons name={storageError ? "alert-circle-outline" : "phone-portrait-outline"} size={24} color={storageError ? palette.red : palette.green} /><View style={{ flex: 1 }}><Text style={{ color: storageError ? palette.red : palette.green, fontWeight: "800", textAlign: "right" }}>{storageError ? "تعذر استعادة أو حفظ السجل المحلي" : storageStatus === "saving" ? "جارٍ حفظ السجل على هذا الجهاز" : "الحفظ على هذا الجهاز مفعّل"}</Text><Text style={{ color: palette.muted, textAlign: "right", fontSize: 12, marginTop: 4 }}>يمكن استخدام السجل دون اتصال بالإنترنت.</Text></View></View>
     <Text style={[styles.syncTitle, { color: palette.text }]}>المزامنة عبر Google وFirestore</Text>
     <Text style={[styles.syncCopy, { color: palette.muted }]}>لم يُربط حساب Google أو مشروع Firebase بهذا التطبيق بعد. لذلك تبقى بياناتك محفوظة محلياً على هذا الجهاز فقط ولا تُرسل إلى السحابة.</Text>
     <View style={[styles.requirementBox, { backgroundColor: palette.card, borderColor: palette.border }]}><Text style={{ color: palette.text, textAlign: "right", lineHeight: 22, fontSize: 13 }}>لتفعيل مزامنة آمنة بين الأجهزة: يلزم ربط إعداد Firebase ومعرّفات OAuth لتسجيل Google.</Text></View>
@@ -181,6 +187,10 @@ const styles = StyleSheet.create({
   historyHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 21, marginBottom: 8 },
   addSmall: { flexDirection: "row-reverse", alignItems: "center", gap: 3 },
   historyRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
+  personActions: { flexDirection: "row-reverse", gap: 8, marginTop: 9 },
+  personAction: { flex: 1, minHeight: 38, borderRadius: 12, borderWidth: 1, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 6 },
+  entryActions: { flexDirection: "row-reverse", gap: 11, alignItems: "center" },
+  settledBanner: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, paddingVertical: 13, marginTop: 12 },
   emptyHistory: { alignItems: "center", padding: 26 },
   syncBanner: { flexDirection: "row-reverse", gap: 13, alignItems: "center", padding: 15, borderRadius: 17, marginBottom: 20 },
   syncTitle: { textAlign: "right", fontWeight: "800", fontSize: 16, marginBottom: 8 },
