@@ -1,48 +1,231 @@
-import { ScrollView, Text, View, TouchableOpacity } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Device from "expo-device";
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useMemo, useState } from "react";
+import { Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ScreenContainer } from "@/components/screen-container";
+import { AddEntrySheet, AddPersonSheet, CalculatorSheet, PersonHistorySheet, SyncInfoSheet, confirmDelete } from "@/components/ledger-modals";
+import { useLedger } from "@/hooks/use-ledger";
+import { formatAmount, type DebtDirection, type EntryKind, type Person } from "@/lib/ledger";
+import { useThemeContext } from "@/lib/theme-provider";
 
-/**
- * Home Screen - NativeWind Example
- *
- * This template uses NativeWind (Tailwind CSS for React Native).
- * You can use familiar Tailwind classes directly in className props.
- *
- * Key patterns:
- * - Use `className` instead of `style` for most styling
- * - Theme colors: use tokens directly (bg-background, text-foreground, bg-primary, etc.); no dark: prefix needed
- * - Responsive: standard Tailwind breakpoints work on web
- * - Custom colors defined in tailwind.config.js
- */
+const THEMES = {
+  light: { bg: "#F5F6F2", card: "#FFFFFF", text: "#17251F", muted: "#77837C", border: "#E5EAE5", green: "#16745B", deep: "#115B48", paleGreen: "#E6F2EB", red: "#C65D4D", paleRed: "#F9EAE7", input: "#F8F9F7", white: "#FFFFFF", track: "#E9EDE9" },
+  dark: { bg: "#111A16", card: "#1A2620", text: "#F1F5F1", muted: "#A0ADA4", border: "#2A3931", green: "#6BC79F", deep: "#173E30", paleGreen: "#203C30", red: "#EF9385", paleRed: "#402923", input: "#202D26", white: "#FFFFFF", track: "#2A3931" },
+};
+
+type Filter = "all" | DebtDirection;
+const FILTERS: { id: Filter; title: string }[] = [{ id: "all", title: "الكل" }, { id: "receivable", title: "لي" }, { id: "payable", title: "علي" }];
+
 export default function HomeScreen() {
+  const { colorScheme, setColorScheme } = useThemeContext();
+  const dark = colorScheme === "dark";
+  const palette = dark ? THEMES.dark : THEMES.light;
+  const ledger = useLedger();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
+  const [addPersonVisible, setAddPersonVisible] = useState(false);
+  const [entryPerson, setEntryPerson] = useState<Person | null>(null);
+  const [historyPerson, setHistoryPerson] = useState<Person | null>(null);
+  const [calculatorVisible, setCalculatorVisible] = useState(false);
+  const [calculatorSession, setCalculatorSession] = useState(0);
+  const [calculatorFromEntry, setCalculatorFromEntry] = useState(false);
+  const [calculatorResult, setCalculatorResult] = useState<number | undefined>();
+  const [syncVisible, setSyncVisible] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem("daynledger.theme").then((value) => {
+      if (value === "light" || value === "dark") setColorScheme(value);
+    }).catch(() => undefined);
+  }, [setColorScheme]);
+
+  const peopleWithBalance = useMemo(() => ledger.people
+    .filter((person) => filter === "all" || person.direction === filter)
+    .filter((person) => !search.trim() || person.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+    .sort((a, b) => Math.abs(ledger.balances.get(b.id) ?? 0) - Math.abs(ledger.balances.get(a.id) ?? 0)), [ledger.people, ledger.balances, filter, search]);
+
+  const gross = ledger.totals.receivable + ledger.totals.payable;
+  const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;
+  const deviceModel = Device.modelName || Device.deviceName || (Platform.OS === "web" ? "متصفح الويب" : Device.osName || "جهاز غير معروف");
+  const today = new Intl.DateTimeFormat("ar-EG", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+
+  const addPerson = (name: string, direction: DebtDirection) => ledger.addPerson(name, direction);
+  const addEntry = (kind: EntryKind, amount: number, note: string) => {
+    if (entryPerson) ledger.addEntry(entryPerson.id, kind, amount, note, deviceModel);
+  };
+  const openCalculator = (fromEntry: boolean) => {
+    setCalculatorSession((current) => current + 1);
+    setCalculatorFromEntry(fromEntry);
+    setCalculatorVisible(true);
+  };
+  const changeTheme = () => {
+    const next = dark ? "light" : "dark";
+    setColorScheme(next);
+    AsyncStorage.setItem("daynledger.theme", next).catch(() => undefined);
+  };
+
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-        <View className="flex-1 gap-8">
-          {/* Hero Section */}
-          <View className="items-center gap-2">
-            <Text className="text-4xl font-bold text-foreground">Welcome</Text>
-            <Text className="text-base text-muted text-center">
-              Edit app/(tabs)/index.tsx to get started
-            </Text>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top", "left", "right"]}>
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+      <View style={styles.page}>
+        <View style={styles.topBar}>
+          <View style={styles.brandGroup}>
+            <View style={[styles.brandMark, { backgroundColor: palette.paleGreen }]}>{Platform.OS === "web" ? <Image source={{ uri: "/manus-storage/async-images/CqYXUVYYqQ9kB3d9T9LQs0/image-1.webp" }} style={styles.brandImage} /> : <Image source={require("../../assets/images/icon.png")} style={styles.brandImage} />}</View>
+            <View><Text style={[styles.brandName, { color: palette.text }]}>سجل الديون</Text><Text style={[styles.brandSub, { color: palette.muted }]}>دفتر حساباتك اليومي</Text></View>
           </View>
-
-          {/* Example Card */}
-          <View className="w-full max-w-sm self-center bg-surface rounded-2xl p-6 shadow-sm border border-border">
-            <Text className="text-lg font-semibold text-foreground mb-2">NativeWind Ready</Text>
-            <Text className="text-sm text-muted leading-relaxed">
-              Use Tailwind CSS classes directly in your React Native components.
-            </Text>
-          </View>
-
-          {/* Example Button */}
-          <View className="items-center">
-            <TouchableOpacity className="bg-primary px-6 py-3 rounded-full active:opacity-80">
-              <Text className="text-background font-semibold">Get Started</Text>
-            </TouchableOpacity>
+          <View style={styles.topActions}>
+            <Pressable onPress={() => setSyncVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="حالة الحفظ والمزامنة"><Ionicons name="cloud-offline-outline" size={19} color={palette.muted} /></Pressable>
+            <Pressable onPress={() => openCalculator(false)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="الآلة الحاسبة"><Ionicons name="calculator-outline" size={19} color={palette.green} /></Pressable>
+            <Pressable onPress={changeTheme} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="تغيير المظهر"><Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={19} color={palette.text} /></Pressable>
           </View>
         </View>
-      </ScrollView>
-    </ScreenContainer>
+
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.greetingRow}>
+            <View><Text style={[styles.greeting, { color: palette.text }]}>حسابك بوضوح</Text><Text style={[styles.dateText, { color: palette.muted }]}>{today}</Text></View>
+            <View style={[styles.localBadge, { backgroundColor: palette.paleGreen }]}><View style={[styles.dot, { backgroundColor: palette.green }]} /><Text style={{ color: palette.green, fontSize: 11, fontWeight: "700" }}>محفوظ محلياً</Text></View>
+          </View>
+
+          <View style={[styles.netCard, { backgroundColor: dark ? "#173E30" : "#145D49" }]}>
+            <View style={styles.netTopLine}><Text style={styles.netCaption}>صافي رصيدك</Text><View style={styles.netIcon}><Ionicons name="swap-vertical-outline" size={16} color="#D3EEE1" /></View></View>
+            <Text style={styles.netAmount}>{formatAmount(Math.abs(ledger.totals.net))}<Text style={styles.amountUnit}>  مبلغ</Text></Text>
+            <View style={styles.netFoot}>
+              <Text style={styles.netDescription}>{ledger.totals.net > 0 ? "المتبقي لك عند الآخرين" : ledger.totals.net < 0 ? "المتبقي عليك للآخرين" : "لا يوجد رصيد صافٍ حالياً"}</Text>
+              <View style={styles.netTag}><Text style={styles.netTagText}>{ledger.totals.net < 0 ? "عليك" : ledger.totals.net > 0 ? "لك" : "متوازن"}</Text></View>
+            </View>
+            <View pointerEvents="none" style={styles.cardDecoration} />
+          </View>
+
+          <View style={styles.summaryRow}>
+            <View style={[styles.summaryCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View style={styles.summaryHead}><View style={[styles.summaryIcon, { backgroundColor: palette.paleGreen }]}><Ionicons name="arrow-down" size={16} color={palette.green} /></View><Text style={[styles.summaryLabel, { color: palette.muted }]}>مستحق لي</Text></View>
+              <Text style={[styles.summaryValue, { color: palette.text }]}>{formatAmount(ledger.totals.receivable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>أطلبهم</Text>
+            </View>
+            <View style={[styles.summaryCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View style={styles.summaryHead}><View style={[styles.summaryIcon, { backgroundColor: palette.paleRed }]}><Ionicons name="arrow-up" size={16} color={palette.red} /></View><Text style={[styles.summaryLabel, { color: palette.muted }]}>مطلوب مني</Text></View>
+              <Text style={[styles.summaryValue, { color: palette.text }]}>{formatAmount(ledger.totals.payable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>يطلبون مني</Text>
+            </View>
+          </View>
+
+          <View style={[styles.chartCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
+            <View style={styles.chartHeader}><Text style={[styles.sectionTitle, { color: palette.text }]}>توزيع الأرصدة</Text><Text style={[styles.chartPercent, { color: palette.green }]}>{gross > 0 ? `${Math.round(receivablePct)}٪` : "—"}</Text></View>
+            <View style={[styles.progressTrack, { backgroundColor: palette.track }]}>
+              <View style={[styles.progressReceivable, { width: `${gross > 0 ? receivablePct : 50}%`, backgroundColor: palette.green }]} />
+              <View style={[styles.progressPayable, { width: `${gross > 0 ? 100 - receivablePct : 50}%`, backgroundColor: palette.red }]} />
+            </View>
+            <View style={styles.legendRow}><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.green }]} /><Text style={[styles.legendText, { color: palette.muted }]}>لي {formatAmount(ledger.totals.receivable)}</Text></View><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.red }]} /><Text style={[styles.legendText, { color: palette.muted }]}>علي {formatAmount(ledger.totals.payable)}</Text></View></View>
+          </View>
+
+          <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: palette.text }]}>الأشخاص</Text><Text style={[styles.countText, { color: palette.muted }]}>{formatAmount(ledger.people.length)} حساب</Text></View>
+          <View style={styles.actionRow}>
+            <Pressable onPress={() => setAddPersonVisible(true)} style={[styles.addPersonButton, { backgroundColor: palette.green }]}><Ionicons name="person-add-outline" size={18} color="#fff" /><Text style={styles.addPersonText}>إضافة شخص</Text></Pressable>
+            <Pressable onPress={() => openCalculator(false)} style={[styles.secondaryAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="calculator-outline" size={18} color={palette.green} /><Text style={[styles.secondaryActionText, { color: palette.text }]}>الحاسبة</Text></Pressable>
+          </View>
+
+          <View style={styles.filterRow}>
+            {FILTERS.map((item) => <Pressable key={item.id} onPress={() => setFilter(item.id)} style={[styles.filterPill, { backgroundColor: filter === item.id ? palette.green : palette.card, borderColor: filter === item.id ? palette.green : palette.border }]}><Text style={{ color: filter === item.id ? "#fff" : palette.muted, fontSize: 13, fontWeight: "700" }}>{item.title}</Text></Pressable>)}
+            <View style={[styles.searchBox, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="search-outline" size={16} color={palette.muted} /><TextInput value={search} onChangeText={setSearch} placeholder="بحث" placeholderTextColor={palette.muted} style={[styles.searchInput, { color: palette.text }]} textAlign="right" /></View>
+          </View>
+
+          {peopleWithBalance.length === 0 ? (
+            <View style={[styles.emptyState, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View style={[styles.emptyIcon, { backgroundColor: palette.paleGreen }]}><Ionicons name={search ? "search-outline" : "people-outline"} size={26} color={palette.green} /></View>
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>{search ? "لا توجد نتائج" : ledger.people.length === 0 ? "ابدأ دفتر حساباتك" : "لا يوجد أشخاص في هذا القسم"}</Text>
+              <Text style={[styles.emptyCopy, { color: palette.muted }]}>{search ? "جرّب اسماً آخر." : ledger.people.length === 0 ? "أضف أول شخص وسجّل المبلغ المستحق أو السداد." : "جرّب تبويباً آخر أو أضف شخصاً جديداً."}</Text>
+              {!search && <Pressable onPress={() => setAddPersonVisible(true)} style={[styles.emptyButton, { borderColor: palette.green }]}><Text style={{ color: palette.green, fontWeight: "700" }}>إضافة شخص</Text></Pressable>}
+            </View>
+          ) : peopleWithBalance.map((person) => {
+            const balance = ledger.balances.get(person.id) ?? 0;
+            const isReceivable = person.direction === "receivable";
+            return <Pressable key={person.id} onPress={() => setHistoryPerson(person)} style={[styles.personCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View style={[styles.personAvatar, { backgroundColor: isReceivable ? palette.paleGreen : palette.paleRed }]}><Text style={{ color: isReceivable ? palette.green : palette.red, fontWeight: "800", fontSize: 16 }}>{person.name.trim().slice(0, 1)}</Text></View>
+              <View style={styles.personInfo}><Text style={[styles.personName, { color: palette.text }]} numberOfLines={1}>{person.name}</Text><View style={styles.personMeta}><View style={[styles.miniDot, { backgroundColor: isReceivable ? palette.green : palette.red }]} /><Text style={{ color: palette.muted, fontSize: 11 }}>{isReceivable ? "مستحق لي" : "مطلوب مني"}</Text><Text style={{ color: palette.muted, fontSize: 11 }}>· {formatAmount(ledger.entries.filter((entry) => entry.personId === person.id).length)} حركات</Text></View></View>
+              <View style={styles.personBalance}><Text style={{ color: balance === 0 ? palette.muted : isReceivable ? palette.green : palette.red, fontSize: 15, fontWeight: "800" }}>{formatAmount(Math.abs(balance))}</Text><Text style={{ color: palette.muted, fontSize: 10, marginTop: 3 }}>{balance === 0 ? "مسدد" : isReceivable ? "لك" : "عليك"}</Text></View>
+              <Ionicons name="chevron-back" size={16} color={palette.muted} />
+            </Pressable>;
+          })}
+          <View style={styles.footerSpace} />
+        </ScrollView>
+      </View>
+
+      <AddPersonSheet visible={addPersonVisible} onClose={() => setAddPersonVisible(false)} onSubmit={addPerson} palette={palette} />
+      <AddEntrySheet visible={!!entryPerson} person={entryPerson} onClose={() => { setEntryPerson(null); setCalculatorResult(undefined); }} onSubmit={addEntry} onCalculator={() => openCalculator(true)} calculatorResult={calculatorResult} onClearCalculatorResult={() => setCalculatorResult(undefined)} palette={palette} />
+      <CalculatorSheet key={calculatorSession} visible={calculatorVisible} onClose={() => setCalculatorVisible(false)} onUse={(value) => { if (calculatorFromEntry) setCalculatorResult(value); }} palette={palette} />
+      <PersonHistorySheet visible={!!historyPerson} person={historyPerson} entries={ledger.entries.filter((entry) => entry.personId === historyPerson?.id)} balance={historyPerson ? ledger.balances.get(historyPerson.id) ?? 0 : 0} onClose={() => setHistoryPerson(null)} onAdd={() => { setEntryPerson(historyPerson); setHistoryPerson(null); }} onDelete={(entry) => confirmDelete(entry, () => ledger.deleteEntry(entry.id))} palette={palette} />
+      <SyncInfoSheet visible={syncVisible} onClose={() => setSyncVisible(false)} palette={palette} />
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  page: { flex: 1, width: "100%", maxWidth: 560, alignSelf: "center" },
+  topBar: { minHeight: 66, paddingHorizontal: 21, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
+  brandGroup: { flexDirection: "row-reverse", alignItems: "center", gap: 10 },
+  brandMark: { width: 41, height: 41, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  brandImage: { width: 29, height: 29, borderRadius: 9 },
+  brandName: { fontSize: 15, fontWeight: "800", textAlign: "right" },
+  brandSub: { fontSize: 10, marginTop: 2, textAlign: "right" },
+  topActions: { flexDirection: "row-reverse", gap: 8 },
+  iconButton: { width: 39, height: 39, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  content: { paddingHorizontal: 20, paddingTop: 9, paddingBottom: 26 },
+  greetingRow: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  greeting: { fontSize: 20, fontWeight: "800", textAlign: "right" },
+  dateText: { fontSize: 11, marginTop: 3, textAlign: "right" },
+  localBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 6, paddingVertical: 7, paddingHorizontal: 10, borderRadius: 20 },
+  dot: { width: 6, height: 6, borderRadius: 4 },
+  netCard: { borderRadius: 23, paddingVertical: 19, paddingHorizontal: 19, minHeight: 151, overflow: "hidden", marginBottom: 13 },
+  netTopLine: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
+  netCaption: { color: "#D8EEE4", fontSize: 13, fontWeight: "700" },
+  netIcon: { width: 31, height: 31, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
+  netAmount: { color: "#FFFFFF", fontSize: 35, fontWeight: "800", textAlign: "right", marginTop: 8, letterSpacing: 0.2 },
+  amountUnit: { color: "#C4DED2", fontSize: 13, fontWeight: "500" },
+  netFoot: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 7 },
+  netDescription: { color: "#C7E1D4", fontSize: 11 },
+  netTag: { borderRadius: 10, backgroundColor: "rgba(255,255,255,0.16)", paddingVertical: 5, paddingHorizontal: 10 },
+  netTagText: { color: "#FFFFFF", fontWeight: "700", fontSize: 11 },
+  cardDecoration: { width: 145, height: 145, borderRadius: 80, borderWidth: 1, borderColor: "rgba(255,255,255,0.07)", position: "absolute", left: -74, top: 38 },
+  summaryRow: { flexDirection: "row-reverse", gap: 11, marginBottom: 13 },
+  summaryCard: { flex: 1, borderRadius: 18, borderWidth: 1, padding: 14, minHeight: 112 },
+  summaryHead: { flexDirection: "row-reverse", alignItems: "center", gap: 7 },
+  summaryIcon: { width: 28, height: 28, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  summaryLabel: { fontSize: 11, fontWeight: "600" },
+  summaryValue: { textAlign: "right", fontSize: 22, fontWeight: "800", marginTop: 8 },
+  summaryFoot: { textAlign: "right", fontSize: 10, marginTop: 1 },
+  chartCard: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 15, paddingVertical: 14, marginBottom: 21 },
+  chartHeader: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", marginBottom: 13 },
+  sectionTitle: { fontSize: 15, fontWeight: "800", textAlign: "right" },
+  chartPercent: { fontSize: 12, fontWeight: "800" },
+  progressTrack: { height: 9, borderRadius: 6, flexDirection: "row-reverse", overflow: "hidden" },
+  progressReceivable: { height: 9, borderTopRightRadius: 6, borderBottomRightRadius: 6 },
+  progressPayable: { height: 9, borderTopLeftRadius: 6, borderBottomLeftRadius: 6 },
+  legendRow: { flexDirection: "row-reverse", justifyContent: "space-between", marginTop: 11 },
+  legendItem: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { fontSize: 10 },
+  sectionHeading: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 11 },
+  countText: { fontSize: 11 },
+  actionRow: { flexDirection: "row-reverse", gap: 9, marginBottom: 15 },
+  addPersonButton: { flex: 1, minHeight: 47, borderRadius: 15, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 7 },
+  addPersonText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  secondaryAction: { minWidth: 115, minHeight: 47, borderRadius: 15, borderWidth: 1, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 7 },
+  secondaryActionText: { fontSize: 13, fontWeight: "700" },
+  filterRow: { flexDirection: "row-reverse", gap: 7, alignItems: "center", marginBottom: 12 },
+  filterPill: { paddingHorizontal: 14, height: 36, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  searchBox: { flex: 1, height: 36, borderWidth: 1, borderRadius: 12, flexDirection: "row-reverse", alignItems: "center", gap: 6, paddingHorizontal: 9 },
+  searchInput: { flex: 1, paddingVertical: 0, fontSize: 12 },
+  personCard: { minHeight: 72, borderRadius: 17, borderWidth: 1, marginBottom: 8, flexDirection: "row-reverse", alignItems: "center", paddingHorizontal: 12, gap: 10 },
+  personAvatar: { width: 42, height: 42, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  personInfo: { flex: 1, alignItems: "flex-end", minWidth: 0 },
+  personName: { fontSize: 13, fontWeight: "700", maxWidth: "100%" },
+  personMeta: { flexDirection: "row-reverse", gap: 5, alignItems: "center", marginTop: 5 },
+  miniDot: { width: 5, height: 5, borderRadius: 3 },
+  personBalance: { alignItems: "flex-end", minWidth: 64 },
+  emptyState: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 22, paddingVertical: 23, alignItems: "center" },
+  emptyIcon: { width: 55, height: 55, borderRadius: 19, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  emptyTitle: { fontSize: 16, fontWeight: "800" },
+  emptyCopy: { textAlign: "center", fontSize: 12, lineHeight: 19, marginTop: 6, maxWidth: 270 },
+  emptyButton: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 9, marginTop: 15 },
+  footerSpace: { height: 18 },
+});
