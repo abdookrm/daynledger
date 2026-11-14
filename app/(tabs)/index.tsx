@@ -8,7 +8,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AddEntrySheet, AddPersonSheet, CalculatorSheet, PersonHistorySheet, SyncInfoSheet, confirmDelete } from "@/components/ledger-modals";
 import { BackupSheet, EditEntrySheet, EditPersonSheet, confirmBackupImport, confirmDeletePerson, confirmSettlement, showNotice } from "@/components/ledger-management";
 import { useLedger } from "@/hooks/use-ledger";
+import { useGoogleAuth } from "@/hooks/use-google-auth";
+import { useLedgerSync } from "@/hooks/use-ledger-sync";
 import { exportLedgerBackup, pickLedgerBackup } from "@/lib/ledger-backup";
+import { firebaseAuth, firebaseInitializationError, googleOAuthConfigured } from "@/lib/firebase";
 import { formatAmount, settlementMovementForBalance, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
 import { useThemeContext } from "@/lib/theme-provider";
 
@@ -24,7 +27,9 @@ export default function HomeScreen() {
   const { colorScheme, setColorScheme } = useThemeContext();
   const dark = colorScheme === "dark";
   const palette = dark ? THEMES.dark : THEMES.light;
-  const ledger = useLedger();
+  const googleAuth = useGoogleAuth();
+  const ledger = useLedger(googleAuth.user?.uid ?? null);
+  const cloud = useLedgerSync(googleAuth.user, ledger);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [addPersonVisible, setAddPersonVisible] = useState(false);
@@ -55,6 +60,8 @@ export default function HomeScreen() {
   const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;
   const deviceModel = Device.modelName || Device.deviceName || (Platform.OS === "web" ? "متصفح الويب" : Device.osName || "جهاز غير معروف");
   const today = new Intl.DateTimeFormat("ar-EG", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  const statusText = ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : cloud.status === "synced" ? "متصل بالسحابة" : cloud.status === "syncing" ? "جارٍ المزامنة" : cloud.status === "offline" ? "دون اتصال" : cloud.status === "error" && googleAuth.user ? "مشكلة مزامنة" : "محفوظ محلياً";
+  const statusColor = ledger.storageStatus === "error" || (cloud.status === "error" && googleAuth.user) ? palette.red : cloud.status === "synced" ? palette.green : palette.muted;
 
   const addPerson = (name: string, direction: DebtDirection) => ledger.addPerson(name, direction);
   const addEntry = (kind: EntryKind, amount: number, note: string) => {
@@ -98,8 +105,8 @@ export default function HomeScreen() {
     }
   };
 
-  if (!ledger.ready) {
-    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><View style={styles.loading}><ActivityIndicator color={palette.green} /><Text style={{ color: palette.muted, marginTop: 12 }}>جارٍ استعادة سجلك…</Text></View></SafeAreaView>;
+  if (!googleAuth.ready || !ledger.ready || !cloud.ready) {
+    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><View style={styles.loading}><ActivityIndicator color={palette.green} /><Text style={{ color: palette.muted, marginTop: 12 }}>جارٍ التحقق من الحساب واستعادة السجل…</Text></View></SafeAreaView>;
   }
 
   return (
@@ -121,7 +128,7 @@ export default function HomeScreen() {
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.greetingRow}>
             <View><Text style={[styles.greeting, { color: palette.text }]}>حسابك بوضوح</Text><Text style={[styles.dateText, { color: palette.muted }]}>{today}</Text></View>
-            <View style={[styles.localBadge, { backgroundColor: ledger.storageStatus === "error" ? palette.paleRed : palette.paleGreen }]}><View style={[styles.dot, { backgroundColor: ledger.storageStatus === "error" ? palette.red : palette.green }]} /><Text style={{ color: ledger.storageStatus === "error" ? palette.red : palette.green, fontSize: 11, fontWeight: "700" }}>{ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : "محفوظ محلياً"}</Text></View>
+            <View style={[styles.localBadge, { backgroundColor: statusColor === palette.red ? palette.paleRed : palette.paleGreen }]}><View style={[styles.dot, { backgroundColor: statusColor }]} /><Text style={{ color: statusColor, fontSize: 11, fontWeight: "700" }}>{statusText}</Text></View>
           </View>
 
           <View style={[styles.netCard, { backgroundColor: dark ? "#173E30" : "#145D49" }]}>
@@ -194,7 +201,7 @@ export default function HomeScreen() {
       <EditPersonSheet key={editingPerson?.id ?? "no-person"} visible={!!editingPerson} person={editingPerson} onClose={() => setEditingPerson(null)} onSubmit={(name) => { if (editingPerson) ledger.updatePersonName(editingPerson.id, name); }} palette={palette} />
       <EditEntrySheet key={editingEntry?.id ?? "no-entry"} visible={!!editingEntry} entry={editingEntry} onClose={() => setEditingEntry(null)} onSubmit={(amount, note) => { if (editingEntry) ledger.updateEntry(editingEntry.id, amount, note, deviceModel); }} palette={palette} />
       <BackupSheet visible={backupVisible} onClose={() => setBackupVisible(false)} onExport={exportBackup} onImport={importBackup} busy={backupBusy} palette={palette} />
-      <SyncInfoSheet visible={syncVisible} onClose={() => setSyncVisible(false)} storageStatus={ledger.storageStatus} palette={palette} />
+      <SyncInfoSheet visible={syncVisible} onClose={() => setSyncVisible(false)} storageStatus={ledger.storageStatus} cloudStatus={cloud.status} cloudError={cloud.error} authReady={googleAuth.ready} firebaseConfigured={Boolean(firebaseAuth)} googleConfigured={googleOAuthConfigured} userEmail={googleAuth.user?.email ?? null} userDisplayName={googleAuth.user?.displayName ?? null} busy={googleAuth.busy} requestReady={googleAuth.requestReady} authError={googleAuth.error ?? firebaseInitializationError} onSignIn={() => { void googleAuth.signIn(); }} onSignOut={() => { void googleAuth.signOut(); }} palette={palette} />
     </SafeAreaView>
   );
 }

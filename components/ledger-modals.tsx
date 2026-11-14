@@ -138,14 +138,19 @@ export function PersonHistorySheet({ visible, person, entries, balance, onClose,
   </Sheet>;
 }
 
-export function SyncInfoSheet({ visible, onClose, storageStatus, palette }: { visible: boolean; onClose: () => void; storageStatus: "loading" | "saving" | "saved" | "error"; palette: Palette }) {
+export function SyncInfoSheet({ visible, onClose, storageStatus, cloudStatus, cloudError, authReady, firebaseConfigured, googleConfigured, userEmail, userDisplayName, busy, requestReady, authError, onSignIn, onSignOut, palette }: { visible: boolean; onClose: () => void; storageStatus: "loading" | "saving" | "saved" | "error"; cloudStatus: "local" | "syncing" | "synced" | "offline" | "error"; cloudError: string | null; authReady: boolean; firebaseConfigured: boolean; googleConfigured: boolean; userEmail: string | null; userDisplayName: string | null; busy: boolean; requestReady: boolean; authError: string | null; onSignIn: () => void; onSignOut: () => void; palette: Palette }) {
   const storageError = storageStatus === "error";
+  const cloudLabel = cloudStatus === "synced" ? "متصل — تمت المزامنة" : cloudStatus === "syncing" ? "جارٍ تحديث Firestore" : cloudStatus === "offline" ? "دون اتصال — البيانات المحلية متاحة" : cloudStatus === "error" ? "تعذر إكمال المزامنة" : "المزامنة غير مفعّلة";
+  const cloudColor = cloudStatus === "error" ? palette.red : cloudStatus === "offline" ? palette.muted : palette.green;
   return <Sheet visible={visible} onClose={onClose} title="الحفظ والمزامنة" palette={palette}>
-    <View style={[styles.syncBanner, { backgroundColor: storageError ? palette.paleRed : palette.paleGreen }]}><Ionicons name={storageError ? "alert-circle-outline" : "phone-portrait-outline"} size={24} color={storageError ? palette.red : palette.green} /><View style={{ flex: 1 }}><Text style={{ color: storageError ? palette.red : palette.green, fontWeight: "800", textAlign: "right" }}>{storageError ? "تعذر استعادة أو حفظ السجل المحلي" : storageStatus === "saving" ? "جارٍ حفظ السجل على هذا الجهاز" : "الحفظ على هذا الجهاز مفعّل"}</Text><Text style={{ color: palette.muted, textAlign: "right", fontSize: 12, marginTop: 4 }}>يمكن استخدام السجل دون اتصال بالإنترنت.</Text></View></View>
+    <View style={[styles.syncBanner, { backgroundColor: storageError ? palette.paleRed : palette.paleGreen }]}><Ionicons name={storageError ? "alert-circle-outline" : "phone-portrait-outline"} size={24} color={storageError ? palette.red : palette.green} /><View style={{ flex: 1 }}><Text style={{ color: storageError ? palette.red : palette.green, fontWeight: "800", textAlign: "right" }}>{storageError ? "تعذر استعادة أو حفظ السجل المحلي" : storageStatus === "saving" ? "جارٍ حفظ السجل على هذا الجهاز" : "الحفظ على هذا الجهاز مفعّل"}</Text><Text style={{ color: palette.muted, textAlign: "right", fontSize: 12, marginTop: 4 }}>تُحفظ التعديلات محلياً أيضاً لاستخدام السجل دون اتصال.</Text></View></View>
     <Text style={[styles.syncTitle, { color: palette.text }]}>المزامنة عبر Google وFirestore</Text>
-    <Text style={[styles.syncCopy, { color: palette.muted }]}>لم يُربط حساب Google أو مشروع Firebase بهذا التطبيق بعد. لذلك تبقى بياناتك محفوظة محلياً على هذا الجهاز فقط ولا تُرسل إلى السحابة.</Text>
-    <View style={[styles.requirementBox, { backgroundColor: palette.card, borderColor: palette.border }]}><Text style={{ color: palette.text, textAlign: "right", lineHeight: 22, fontSize: 13 }}>لتفعيل مزامنة آمنة بين الأجهزة: يلزم ربط إعداد Firebase ومعرّفات OAuth لتسجيل Google.</Text></View>
-    <ActionButton title="حسناً" onPress={onClose} palette={palette} />
+    <View style={[styles.cloudState, { backgroundColor: palette.card, borderColor: palette.border }]}><View style={[styles.cloudDot, { backgroundColor: cloudColor }]} /><Text style={{ color: cloudColor, textAlign: "right", fontWeight: "800", flex: 1 }}>{cloudLabel}</Text></View>
+    {userEmail ? <View style={[styles.requirementBox, { backgroundColor: palette.card, borderColor: palette.border }]}><Text style={{ color: palette.text, textAlign: "right", fontWeight: "700" }}>{userDisplayName || "حساب Google"}</Text><Text style={{ color: palette.muted, textAlign: "right", marginTop: 4, fontSize: 12 }}>{userEmail}</Text></View> : <Text style={[styles.syncCopy, { color: palette.muted }]}>{firebaseConfigured && googleConfigured ? "سجّل الدخول لربط دفتر هذا الجهاز بحسابك واستعادته على أجهزتك الأخرى." : "بيانات Firebase أو معرفات OAuth غير مكتملة. راجع FIREBASE_SETUP.md؛ لا تُرفع البيانات قبل نجاح تسجيل الدخول."}</Text>}
+    {cloudError && <Text style={{ color: palette.red, textAlign: "right", fontSize: 12, lineHeight: 19, marginTop: 10 }}>{cloudError}</Text>}
+    {authError && <Text style={{ color: palette.red, textAlign: "right", fontSize: 12, lineHeight: 19, marginTop: 10 }}>{authError}</Text>}
+    {userEmail ? <ActionButton title={busy ? "جارٍ تسجيل الخروج…" : "تسجيل الخروج"} onPress={onSignOut} palette={palette} disabled={busy} secondary /> : firebaseConfigured && googleConfigured ? <ActionButton title={!authReady ? "جارٍ التحقق من الجلسة…" : busy ? "جارٍ الاتصال بـGoogle…" : "المتابعة باستخدام Google"} onPress={onSignIn} palette={palette} disabled={!authReady || !requestReady || busy} /> : <ActionButton title="إغلاق" onPress={onClose} palette={palette} secondary />}
+    {userEmail && <ActionButton title="إغلاق" onPress={onClose} palette={palette} secondary />}
   </Sheet>;
 }
 
@@ -196,4 +201,6 @@ const styles = StyleSheet.create({
   syncTitle: { textAlign: "right", fontWeight: "800", fontSize: 16, marginBottom: 8 },
   syncCopy: { textAlign: "right", fontSize: 13, lineHeight: 22 },
   requirementBox: { borderWidth: 1, borderRadius: 15, padding: 13, marginTop: 17, marginBottom: 9 },
+  cloudState: { borderWidth: 1, borderRadius: 14, padding: 13, flexDirection: "row-reverse", alignItems: "center", gap: 8, marginBottom: 15 },
+  cloudDot: { width: 8, height: 8, borderRadius: 4 },
 });
