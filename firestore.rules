@@ -8,6 +8,22 @@ service cloud.firestore {
         && ledgerId == 'primary';
     }
 
+    // A receipt number is reserved atomically with its ledger entry.
+    // Reservation documents are private to the signed-in user's account.
+    match /users/{userId}/transactionIds/{transactionHash} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['transactionNumber', 'entryId', 'personId', 'createdAt'])
+        && request.resource.data.transactionNumber is string
+        && request.resource.data.transactionNumber.size() > 0
+        && request.resource.data.transactionNumber.size() <= 180
+        && request.resource.data.entryId is string
+        && request.resource.data.personId is string
+        && request.resource.data.createdAt is string;
+      allow list, update, delete: if false;
+    }
+
     // Deny all other reads and writes by default.
     match /{document=**} {
       allow read, write: if false;

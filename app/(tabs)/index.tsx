@@ -2,18 +2,24 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Device from "expo-device";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AddEntrySheet, AddPersonSheet, CalculatorSheet, PersonHistorySheet, SyncInfoSheet, confirmDelete } from "@/components/ledger-modals";
+import { AddEntrySheet, AddPersonSheet, CalculatorSheet, PersonHistorySheet, SettingsSheet, SyncInfoSheet, confirmDelete } from "@/components/ledger-modals";
 import { BackupSheet, EditEntrySheet, EditPersonSheet, confirmBackupImport, confirmDeletePerson, confirmSettlement, showNotice } from "@/components/ledger-management";
+import { TransactionReceiptSheet } from "@/components/transaction-receipt";
+import { ReceiptArchiveSheet } from "@/components/receipt-archive";
 import { useLedger } from "@/hooks/use-ledger";
 import { useGoogleAuth } from "@/hooks/use-google-auth";
 import { useLedgerSync } from "@/hooks/use-ledger-sync";
 import { exportLedgerBackup, pickLedgerBackup } from "@/lib/ledger-backup";
 import { firebaseAuth, firebaseInitializationError, googleOAuthConfigured } from "@/lib/firebase";
 import { formatAmount, settlementMovementForBalance, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
+import { findDuplicateTransaction } from "@/lib/transaction-receipts";
+import { deleteReceiptArchive } from "@/lib/receipt-archive";
 import { useThemeContext } from "@/lib/theme-provider";
+import { useLocale } from "@/lib/i18n";
+import { Text, TextInput, View } from "@/components/locale-native";
 
 const THEMES = {
   light: { bg: "#F5F6F2", card: "#FFFFFF", text: "#17251F", muted: "#77837C", border: "#E5EAE5", green: "#16745B", deep: "#115B48", paleGreen: "#E6F2EB", red: "#C65D4D", paleRed: "#F9EAE7", input: "#F8F9F7", white: "#FFFFFF", track: "#E9EDE9" },
@@ -24,6 +30,7 @@ type Filter = "all" | DebtDirection;
 const FILTERS: { id: Filter; title: string }[] = [{ id: "all", title: "الكل" }, { id: "receivable", title: "لي" }, { id: "payable", title: "علي" }];
 
 export default function HomeScreen() {
+  const { language, setLanguage, t } = useLocale();
   const { colorScheme, setColorScheme } = useThemeContext();
   const dark = colorScheme === "dark";
   const palette = dark ? THEMES.dark : THEMES.light;
@@ -42,6 +49,9 @@ export default function HomeScreen() {
   const [syncVisible, setSyncVisible] = useState(false);
   const [backupVisible, setBackupVisible] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [receiptPerson, setReceiptPerson] = useState<Person | null>(null);
+  const [archivePerson, setArchivePerson] = useState<Person | null>(null);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
 
@@ -58,14 +68,24 @@ export default function HomeScreen() {
 
   const gross = ledger.totals.receivable + ledger.totals.payable;
   const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;
-  const deviceModel = Device.modelName || Device.deviceName || (Platform.OS === "web" ? "متصفح الويب" : Device.osName || "جهاز غير معروف");
-  const today = new Intl.DateTimeFormat("ar-EG", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  const amount = (value: number) => formatAmount(value, language);
+  const deviceModel = Device.modelName || Device.deviceName || (Platform.OS === "web" ? t("متصفح الويب") : Device.osName || t("جهاز غير معروف"));
+  const today = new Intl.DateTimeFormat(language === "ar" ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const statusText = ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : cloud.status === "synced" ? "متصل بالسحابة" : cloud.status === "syncing" ? "جارٍ المزامنة" : cloud.status === "offline" ? "دون اتصال" : cloud.status === "error" && googleAuth.user ? "مشكلة مزامنة" : "محفوظ محلياً";
   const statusColor = ledger.storageStatus === "error" || (cloud.status === "error" && googleAuth.user) ? palette.red : cloud.status === "synced" ? palette.green : palette.muted;
 
   const addPerson = (name: string, direction: DebtDirection) => ledger.addPerson(name, direction);
   const addEntry = (kind: EntryKind, amount: number, note: string) => {
     if (entryPerson) ledger.addEntry(entryPerson.id, kind, amount, note, deviceModel);
+  };
+  const addReceiptEntry = async (kind: EntryKind, value: number, note: string, transactionNumber: string) => {
+    if (!receiptPerson) return;
+    if (findDuplicateTransaction(ledger.entries, transactionNumber)) throw new Error("duplicate-transaction");
+    if (googleAuth.user && cloud.status === "synced") {
+      await cloud.addReceiptEntry({ personId: receiptPerson.id, kind, amount: value, note, deviceModel, transactionNumber });
+    } else {
+      ledger.addEntry(receiptPerson.id, kind, value, note, deviceModel, transactionNumber);
+    }
   };
   const openCalculator = (fromEntry: boolean) => {
     setCalculatorSession((current) => current + 1);
@@ -81,9 +101,9 @@ export default function HomeScreen() {
     setBackupBusy(true);
     try {
       await exportLedgerBackup({ people: ledger.people, entries: ledger.entries });
-      if (Platform.OS === "web") showNotice("تم التصدير", "تم تنزيل ملف النسخة الاحتياطية بصيغة JSON.");
+      if (Platform.OS === "web") showNotice("تم التصدير", "تم تنزيل ملف النسخة الاحتياطية بصيغة JSON.", language);
     } catch (error) {
-      showNotice("تعذر التصدير", error instanceof Error ? error.message : "حدث خطأ أثناء إنشاء الملف.");
+      showNotice("تعذر التصدير", error instanceof Error ? error.message : "حدث خطأ أثناء إنشاء الملف.", language);
     } finally {
       setBackupBusy(false);
     }
@@ -95,11 +115,11 @@ export default function HomeScreen() {
       if (preview) confirmBackupImport(preview, () => {
         ledger.replaceLedger(preview.data);
         setBackupVisible(false);
-        const counts = new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 0 });
-        showNotice("اكتمل الاستيراد", `تم استعادة ${counts.format(preview.data.people.length)} شخصاً و${counts.format(preview.data.entries.length)} حركة.`);
-      });
+        const counts = new Intl.NumberFormat(language === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 0 });
+        showNotice("اكتمل الاستيراد", `تم استعادة ${counts.format(preview.data.people.length)} شخصاً و${counts.format(preview.data.entries.length)} حركة.`, language);
+      }, language);
     } catch (error) {
-      showNotice("تعذر استيراد الملف", error instanceof Error ? error.message : "تحقق من أن الملف نسخة سجل ديون صالحة.");
+      showNotice("تعذر استيراد الملف", error instanceof Error ? error.message : "تحقق من أن الملف نسخة سجل ديون صالحة.", language);
     } finally {
       setBackupBusy(false);
     }
@@ -119,9 +139,10 @@ export default function HomeScreen() {
             <View><Text style={[styles.brandName, { color: palette.text }]}>سجل الديون</Text><Text style={[styles.brandSub, { color: palette.muted }]}>دفتر حساباتك اليومي</Text></View>
           </View>
           <View style={styles.topActions}>
-            <Pressable onPress={() => setSyncVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="حالة الحفظ والمزامنة"><Ionicons name="cloud-offline-outline" size={19} color={palette.muted} /></Pressable>
-            <Pressable onPress={() => openCalculator(false)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="الآلة الحاسبة"><Ionicons name="calculator-outline" size={19} color={palette.green} /></Pressable>
-            <Pressable onPress={changeTheme} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel="تغيير المظهر"><Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={19} color={palette.text} /></Pressable>
+            <Pressable onPress={() => setSyncVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("حالة الحفظ والمزامنة")}><Ionicons name="cloud-offline-outline" size={19} color={palette.muted} /></Pressable>
+            <Pressable onPress={() => openCalculator(false)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("الآلة الحاسبة")}><Ionicons name="calculator-outline" size={19} color={palette.green} /></Pressable>
+            <Pressable onPress={changeTheme} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("تغيير المظهر")}><Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={19} color={palette.text} /></Pressable>
+            <Pressable onPress={() => setSettingsVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("الإعدادات")}><Ionicons name="settings-outline" size={19} color={palette.text} /></Pressable>
           </View>
         </View>
 
@@ -133,7 +154,7 @@ export default function HomeScreen() {
 
           <View style={[styles.netCard, { backgroundColor: dark ? "#173E30" : "#145D49" }]}>
             <View style={styles.netTopLine}><Text style={styles.netCaption}>صافي رصيدك</Text><View style={styles.netIcon}><Ionicons name="swap-vertical-outline" size={16} color="#D3EEE1" /></View></View>
-            <Text style={styles.netAmount}>{formatAmount(Math.abs(ledger.totals.net))}<Text style={styles.amountUnit}>  مبلغ</Text></Text>
+            <Text style={styles.netAmount}>{amount(Math.abs(ledger.totals.net))}<Text style={styles.amountUnit}>  مبلغ</Text></Text>
             <View style={styles.netFoot}>
               <Text style={styles.netDescription}>{ledger.totals.net > 0 ? "المتبقي لك عند الآخرين" : ledger.totals.net < 0 ? "المتبقي عليك للآخرين" : "لا يوجد رصيد صافٍ حالياً"}</Text>
               <View style={styles.netTag}><Text style={styles.netTagText}>{ledger.totals.net < 0 ? "عليك" : ledger.totals.net > 0 ? "لك" : "متوازن"}</Text></View>
@@ -144,24 +165,24 @@ export default function HomeScreen() {
           <View style={styles.summaryRow}>
             <View style={[styles.summaryCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
               <View style={styles.summaryHead}><View style={[styles.summaryIcon, { backgroundColor: palette.paleGreen }]}><Ionicons name="arrow-down" size={16} color={palette.green} /></View><Text style={[styles.summaryLabel, { color: palette.muted }]}>مستحق لي</Text></View>
-              <Text style={[styles.summaryValue, { color: palette.text }]}>{formatAmount(ledger.totals.receivable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>أطلبهم</Text>
+              <Text style={[styles.summaryValue, { color: palette.text }]}>{amount(ledger.totals.receivable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>أطلبهم</Text>
             </View>
             <View style={[styles.summaryCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
               <View style={styles.summaryHead}><View style={[styles.summaryIcon, { backgroundColor: palette.paleRed }]}><Ionicons name="arrow-up" size={16} color={palette.red} /></View><Text style={[styles.summaryLabel, { color: palette.muted }]}>مطلوب مني</Text></View>
-              <Text style={[styles.summaryValue, { color: palette.text }]}>{formatAmount(ledger.totals.payable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>يطلبون مني</Text>
+              <Text style={[styles.summaryValue, { color: palette.text }]}>{amount(ledger.totals.payable)}</Text><Text style={[styles.summaryFoot, { color: palette.muted }]}>يطلبون مني</Text>
             </View>
           </View>
 
           <View style={[styles.chartCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
-            <View style={styles.chartHeader}><Text style={[styles.sectionTitle, { color: palette.text }]}>توزيع الأرصدة</Text><Text style={[styles.chartPercent, { color: palette.green }]}>{gross > 0 ? `${Math.round(receivablePct)}٪` : "—"}</Text></View>
+            <View style={styles.chartHeader}><Text style={[styles.sectionTitle, { color: palette.text }]}>توزيع الأرصدة</Text><Text style={[styles.chartPercent, { color: palette.green }]}>{gross > 0 ? new Intl.NumberFormat(language === "ar" ? "ar-EG" : "en-US", { style: "percent", maximumFractionDigits: 0 }).format(receivablePct / 100) : "—"}</Text></View>
             <View style={[styles.progressTrack, { backgroundColor: palette.track }]}>
               <View style={[styles.progressReceivable, { width: `${gross > 0 ? receivablePct : 50}%`, backgroundColor: palette.green }]} />
               <View style={[styles.progressPayable, { width: `${gross > 0 ? 100 - receivablePct : 50}%`, backgroundColor: palette.red }]} />
             </View>
-            <View style={styles.legendRow}><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.green }]} /><Text style={[styles.legendText, { color: palette.muted }]}>لي {formatAmount(ledger.totals.receivable)}</Text></View><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.red }]} /><Text style={[styles.legendText, { color: palette.muted }]}>علي {formatAmount(ledger.totals.payable)}</Text></View></View>
+            <View style={styles.legendRow}><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.green }]} /><Text style={[styles.legendText, { color: palette.muted }]}>لي {amount(ledger.totals.receivable)}</Text></View><View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: palette.red }]} /><Text style={[styles.legendText, { color: palette.muted }]}>علي {amount(ledger.totals.payable)}</Text></View></View>
           </View>
 
-          <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: palette.text }]}>الأشخاص</Text><Text style={[styles.countText, { color: palette.muted }]}>{formatAmount(ledger.people.length)} حساب</Text></View>
+          <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: palette.text }]}>الأشخاص</Text><Text style={[styles.countText, { color: palette.muted }]}>{amount(ledger.people.length)} حساب</Text></View>
           <View style={styles.actionRow}>
             <Pressable onPress={() => setAddPersonVisible(true)} style={[styles.addPersonButton, { backgroundColor: palette.green }]}><Ionicons name="person-add-outline" size={18} color="#fff" /><Text style={styles.addPersonText}>إضافة شخص</Text></Pressable>
             <Pressable onPress={() => setBackupVisible(true)} style={[styles.secondaryAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="archive-outline" size={18} color={palette.green} /><Text style={[styles.secondaryActionText, { color: palette.text }]}>نسخ البيانات</Text></Pressable>
@@ -185,8 +206,8 @@ export default function HomeScreen() {
             const isReceivable = person.direction === "receivable";
             return <Pressable key={person.id} onPress={() => setHistoryPerson(person)} style={[styles.personCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
               <View style={[styles.personAvatar, { backgroundColor: isReceivable ? palette.paleGreen : palette.paleRed }]}><Text style={{ color: isReceivable ? palette.green : palette.red, fontWeight: "800", fontSize: 16 }}>{person.name.trim().slice(0, 1)}</Text></View>
-              <View style={styles.personInfo}><Text style={[styles.personName, { color: palette.text }]} numberOfLines={1}>{person.name}</Text><View style={styles.personMeta}><View style={[styles.miniDot, { backgroundColor: isReceivable ? palette.green : palette.red }]} /><Text style={{ color: palette.muted, fontSize: 11 }}>{isReceivable ? "مستحق لي" : "مطلوب مني"}</Text><Text style={{ color: palette.muted, fontSize: 11 }}>· {formatAmount(ledger.entries.filter((entry) => entry.personId === person.id).length)} حركات</Text></View></View>
-              <View style={styles.personBalance}><Text style={{ color: balance === 0 ? palette.muted : isReceivable ? palette.green : palette.red, fontSize: 15, fontWeight: "800" }}>{formatAmount(Math.abs(balance))}</Text><Text style={{ color: palette.muted, fontSize: 10, marginTop: 3 }}>{balance === 0 ? entryCount > 0 ? "مسدد" : "لا رصيد" : isReceivable ? "لك" : "عليك"}</Text></View>
+              <View style={styles.personInfo}><Text style={[styles.personName, { color: palette.text }]} numberOfLines={1}>{person.name}</Text><View style={styles.personMeta}><View style={[styles.miniDot, { backgroundColor: isReceivable ? palette.green : palette.red }]} /><Text style={{ color: palette.muted, fontSize: 11 }}>{isReceivable ? "مستحق لي" : "مطلوب مني"}</Text><Text style={{ color: palette.muted, fontSize: 11 }}>· {amount(ledger.entries.filter((entry) => entry.personId === person.id).length)} حركات</Text></View></View>
+              <View style={styles.personBalance}><Text style={{ color: balance === 0 ? palette.muted : isReceivable ? palette.green : palette.red, fontSize: 15, fontWeight: "800" }}>{amount(Math.abs(balance))}</Text><Text style={{ color: palette.muted, fontSize: 10, marginTop: 3 }}>{balance === 0 ? entryCount > 0 ? "مسدد" : "لا رصيد" : isReceivable ? "لك" : "عليك"}</Text></View>
               <Ionicons name="chevron-back" size={16} color={palette.muted} />
             </Pressable>;
           })}
@@ -197,11 +218,29 @@ export default function HomeScreen() {
       <AddPersonSheet visible={addPersonVisible} onClose={() => setAddPersonVisible(false)} onSubmit={addPerson} palette={palette} />
       <AddEntrySheet visible={!!entryPerson} person={entryPerson} onClose={() => { setEntryPerson(null); setCalculatorResult(undefined); }} onSubmit={addEntry} onCalculator={() => openCalculator(true)} calculatorResult={calculatorResult} onClearCalculatorResult={() => setCalculatorResult(undefined)} palette={palette} />
       <CalculatorSheet key={calculatorSession} visible={calculatorVisible} onClose={() => setCalculatorVisible(false)} onUse={(value) => { if (calculatorFromEntry) setCalculatorResult(value); }} palette={palette} />
-      <PersonHistorySheet visible={!!historyPerson} person={historyPerson} entries={ledger.entries.filter((entry) => entry.personId === historyPerson?.id)} balance={historyPerson ? ledger.balances.get(historyPerson.id) ?? 0 : 0} onClose={() => setHistoryPerson(null)} onAdd={() => { setEntryPerson(historyPerson); setHistoryPerson(null); }} onEdit={(entry) => { setEditingEntry(entry); setHistoryPerson(null); }} onEditName={() => { setEditingPerson(historyPerson); setHistoryPerson(null); }} onDeletePerson={() => { if (historyPerson) confirmDeletePerson(historyPerson, () => { ledger.deletePerson(historyPerson.id); setHistoryPerson(null); }); }} onSettle={() => { if (historyPerson) { const balance = ledger.balances.get(historyPerson.id) ?? 0; const movement = settlementMovementForBalance(balance); if (movement) confirmSettlement(historyPerson, balance, () => ledger.addEntry(historyPerson.id, movement.kind, movement.amount, movement.note, deviceModel)); } }} onDelete={(entry) => confirmDelete(entry, () => ledger.deleteEntry(entry.id))} palette={palette} />
+      <PersonHistorySheet
+        visible={!!historyPerson}
+        person={historyPerson}
+        entries={ledger.entries.filter((entry) => entry.personId === historyPerson?.id)}
+        balance={historyPerson ? ledger.balances.get(historyPerson.id) ?? 0 : 0}
+        onClose={() => setHistoryPerson(null)}
+        onAdd={() => { setEntryPerson(historyPerson); setHistoryPerson(null); }}
+        onScanReceipt={() => { setReceiptPerson(historyPerson); setHistoryPerson(null); }}
+        onArchive={() => { setArchivePerson(historyPerson); setHistoryPerson(null); }}
+        onEdit={(entry) => { setEditingEntry(entry); setHistoryPerson(null); }}
+        onEditName={() => { setEditingPerson(historyPerson); setHistoryPerson(null); }}
+        onDeletePerson={() => { if (historyPerson) confirmDeletePerson(historyPerson, () => { void deleteReceiptArchive(historyPerson.id).catch(() => undefined); ledger.deletePerson(historyPerson.id); setHistoryPerson(null); }, language); }}
+        onSettle={() => { if (historyPerson) { const balance = ledger.balances.get(historyPerson.id) ?? 0; const movement = settlementMovementForBalance(balance); if (movement) confirmSettlement(historyPerson, balance, () => ledger.addEntry(historyPerson.id, movement.kind, movement.amount, movement.note, deviceModel), language); } }}
+        onDelete={(entry) => confirmDelete(entry, () => ledger.deleteEntry(entry.id), language)}
+        palette={palette}
+      />
       <EditPersonSheet key={editingPerson?.id ?? "no-person"} visible={!!editingPerson} person={editingPerson} onClose={() => setEditingPerson(null)} onSubmit={(name) => { if (editingPerson) ledger.updatePersonName(editingPerson.id, name); }} palette={palette} />
       <EditEntrySheet key={editingEntry?.id ?? "no-entry"} visible={!!editingEntry} entry={editingEntry} onClose={() => setEditingEntry(null)} onSubmit={(amount, note) => { if (editingEntry) ledger.updateEntry(editingEntry.id, amount, note, deviceModel); }} palette={palette} />
       <BackupSheet visible={backupVisible} onClose={() => setBackupVisible(false)} onExport={exportBackup} onImport={importBackup} busy={backupBusy} palette={palette} />
+      <SettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} language={language} onSelectLanguage={setLanguage} palette={palette} />
       <SyncInfoSheet visible={syncVisible} onClose={() => setSyncVisible(false)} storageStatus={ledger.storageStatus} cloudStatus={cloud.status} cloudError={cloud.error} authReady={googleAuth.ready} firebaseConfigured={Boolean(firebaseAuth)} googleConfigured={googleOAuthConfigured} userEmail={googleAuth.user?.email ?? null} userDisplayName={googleAuth.user?.displayName ?? null} busy={googleAuth.busy} requestReady={googleAuth.requestReady} authError={googleAuth.error ?? firebaseInitializationError} onSignIn={() => { void googleAuth.signIn(); }} onSignOut={() => { void googleAuth.signOut(); }} palette={palette} />
+      {receiptPerson ? <TransactionReceiptSheet key={receiptPerson.id} visible person={receiptPerson} entries={ledger.entries} cloudStatus={cloud.status} signedIn={cloud.signedIn} palette={palette} onClose={() => setReceiptPerson(null)} onSubmit={addReceiptEntry} /> : null}
+      <ReceiptArchiveSheet visible={!!archivePerson} person={archivePerson} palette={palette} onClose={() => setArchivePerson(null)} />
     </SafeAreaView>
   );
 }

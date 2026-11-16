@@ -16,6 +16,7 @@ export type LedgerEntry = {
   note: string;
   occurredAt: string;
   deviceModel: string;
+  transactionNumber?: string;
   updatedAt?: string;
   updatedByDevice?: string;
 };
@@ -58,13 +59,13 @@ export function removePersonFromLedger(data: LedgerData, personId: string): Ledg
   };
 }
 
-export function formatAmount(value: number) {
-  return new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 2 }).format(value);
+export function formatAmount(value: number, language: "ar" | "en" = "ar") {
+  return new Intl.NumberFormat(language === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(value);
 }
 
-export function formatDateTime(value: string) {
+export function formatDateTime(value: string, language: "ar" | "en" = "ar") {
   const date = new Date(value);
-  return new Intl.DateTimeFormat("ar-EG", {
+  return new Intl.DateTimeFormat(language === "ar" ? "ar-EG" : "en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",

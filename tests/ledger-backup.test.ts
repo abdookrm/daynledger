@@ -13,6 +13,7 @@ const sample: LedgerData = {
     note: "مبلغ مضاف",
     occurredAt: "2026-11-13T10:05:00.000Z",
     deviceModel: "Google Pixel",
+    transactionNumber: "TRX-2026-001",
     updatedAt: "2026-11-13T11:00:00.000Z",
     updatedByDevice: "Samsung Galaxy",
   }],
@@ -59,5 +60,11 @@ describe("portable ledger backups", () => {
     const duplicateEntry = JSON.parse(createBackupJson(sample)) as { data: LedgerData };
     duplicateEntry.data.entries.push({ ...duplicateEntry.data.entries[0] });
     expect(() => parseBackupJson(JSON.stringify(duplicateEntry))).toThrow("مكررة");
+  });
+
+  it("rejects repeated transaction numbers even when digits and letter case differ", () => {
+    const duplicateNumber = JSON.parse(createBackupJson(sample)) as { data: LedgerData };
+    duplicateNumber.data.entries.push({ ...duplicateNumber.data.entries[0], id: "entry-2", transactionNumber: "trx-٢٠٢٦-٠٠١" });
+    expect(() => parseBackupJson(JSON.stringify(duplicateNumber))).toThrow("رقم عملية مكرر");
   });
 });

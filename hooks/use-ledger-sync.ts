@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { doc, onSnapshot, setDoc, type DocumentReference } from "firebase/firestore";
+import { doc, onSnapshot, runTransaction, type DocumentReference } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import * as Network from "expo-network";
 
 import { parseBackupJson, BACKUP_FORMAT, BACKUP_VERSION } from "@/lib/ledger-backup-format";
 import { isTransientFirestoreError, retryFirestoreWrite } from "@/lib/firestore-retry";
-import type { LedgerData } from "@/lib/ledger";
+import type { EntryKind, LedgerData, LedgerEntry } from "@/lib/ledger";
 import { firebaseAuth, firestore } from "@/lib/firebase";
 import { readGuestLedgerSnapshot, useLedger } from "@/hooks/use-ledger";
+import { findDuplicateTransaction } from "@/lib/transaction-receipts";
+import { transactionIndexId } from "@/lib/transaction-index";
+import { transactionReservationBatches } from "@/lib/transaction-sync";
 
 type LedgerController = ReturnType<typeof useLedger>;
 export type CloudSyncStatus = "local" | "syncing" | "synced" | "offline" | "error";
 type FirestoreLedgerDocument = { schemaVersion: 1; updatedAt: number; data: LedgerData };
+export type ReceiptEntryInput = { personId: string; kind: EntryKind; amount: number; note: string; deviceModel: string; transactionNumber: string };
 
 function parseFirestoreData(value: unknown): LedgerData {
   const synthetic = JSON.stringify({
@@ -33,12 +37,15 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
   const [networkAvailable, setNetworkAvailable] = useState(true);
   const [initialLoadDone, setInitialLoadDone] = useState(true);
   const current = useRef(ledger);
+  const statusRef = useRef(status);
   const initializedUid = useRef<string | null>(null);
   const lastHandledRevision = useRef(0);
   const enqueueWrite = useRef<((data: LedgerData, revision: number) => void) | null>(null);
+  const appendReceipt = useRef<((input: ReceiptEntryInput) => Promise<LedgerEntry>) | null>(null);
   const networkAvailableRef = useRef(true);
 
   current.current = ledger;
+  statusRef.current = status;
 
   useEffect(() => {
     let active = true;
@@ -57,6 +64,7 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
     if (!uid || !firebaseAuth || !firestore || !ledger.ready) {
       initializedUid.current = null;
       enqueueWrite.current = null;
+      appendReceipt.current = null;
       setStatus("local");
       setError(null);
       if (!uid || !firebaseAuth || !firestore) setInitialLoadDone(true);
@@ -70,6 +78,7 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let retryTimerRevision = 0;
     const documentRef: DocumentReference = doc(firestore, "users", uid, "ledgers", "primary");
+    const database = firestore;
     initializedUid.current = null;
     lastHandledRevision.current = 0;
     setInitialLoadDone(false);
@@ -83,6 +92,14 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
       }
       if (revision <= lastHandledRevision.current || revision <= lastEnqueuedRevision) return;
       const payload: FirestoreLedgerDocument = { schemaVersion: 1, updatedAt: Math.max(1, revision), data };
+      let reservationBatches: ReturnType<typeof transactionReservationBatches>;
+      try {
+        reservationBatches = transactionReservationBatches(data.entries);
+      } catch {
+        setStatus("error");
+        setError("يوجد رقم عملية مكرر داخل السجل المحلي؛ لم تتم مزامنة هذه التغييرات.");
+        return;
+      }
       if (approximateDocumentBytes(payload) > 900_000) {
         setStatus("error");
         setError("حجم السجل أكبر من الحد الآمن للمزامنة؛ صدّر نسخة احتياطية وقلّل الحركات.");
@@ -92,7 +109,109 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
       lastEnqueuedRevision = revision;
       setStatus("syncing");
       setError(null);
-      const pendingWrite = writeQueue.catch(() => undefined).then(() => retryFirestoreWrite(() => setDoc(documentRef, payload)));
+      const pendingWrite = writeQueue.catch(() => undefined).then(async () => {
+        const reservationEntries = reservationBatches.flat();
+        const indexedEntries = await Promise.all(reservationEntries.map(async (entry) => ({
+          entry,
+          reference: doc(database, "users", uid, "transactionIds", await transactionIndexId(entry.transactionNumber)),
+        })));
+        const indexedEntriesById = new Map(indexedEntries.map((item) => [item.entry.id, item]));
+
+        if (indexedEntries.length <= 499) {
+          return retryFirestoreWrite(() => runTransaction(database, async (transaction) => {
+            const [ledgerSnapshot, reservationSnapshots] = await Promise.all([
+              transaction.get(documentRef),
+              Promise.all(indexedEntries.map(({ reference }) => transaction.get(reference))),
+            ]);
+
+            if (ledgerSnapshot.exists()) {
+              const remote = ledgerSnapshot.data();
+              if (remote.schemaVersion !== 1 || typeof remote.updatedAt !== "number" || !Number.isSafeInteger(remote.updatedAt) || remote.updatedAt < 0) {
+                throw new Error("invalid-cloud-ledger");
+              }
+              const remoteData = parseFirestoreData(remote.data);
+              for (const { entry } of indexedEntries) {
+                const duplicate = findDuplicateTransaction(remoteData.entries, entry.transactionNumber);
+                if (duplicate && duplicate.id !== entry.id) throw new Error("duplicate-transaction");
+              }
+            }
+
+            for (let index = 0; index < indexedEntries.length; index += 1) {
+              const { entry, reference } = indexedEntries[index];
+              const reservation = reservationSnapshots[index];
+              if (reservation.exists()) {
+                if (reservation.data().entryId !== entry.id) throw new Error("duplicate-transaction");
+              } else {
+                transaction.set(reference, {
+                  transactionNumber: entry.transactionNumber,
+                  entryId: entry.id,
+                  personId: entry.personId,
+                  createdAt: entry.occurredAt,
+                });
+              }
+            }
+
+            transaction.set(documentRef, payload);
+          }));
+        }
+
+        for (const batch of reservationBatches) {
+          const batchEntries = batch.map((entry) => {
+            const indexed = indexedEntriesById.get(entry.id);
+            if (!indexed) throw new Error("missing-transaction-index");
+            return indexed;
+          });
+          await retryFirestoreWrite(() => runTransaction(database, async (transaction) => {
+            const [ledgerSnapshot, reservationSnapshots] = await Promise.all([
+              transaction.get(documentRef),
+              Promise.all(batchEntries.map(({ reference }) => transaction.get(reference))),
+            ]);
+
+            if (ledgerSnapshot.exists()) {
+              const remote = ledgerSnapshot.data();
+              if (remote.schemaVersion !== 1 || typeof remote.updatedAt !== "number" || !Number.isSafeInteger(remote.updatedAt) || remote.updatedAt < 0) {
+                throw new Error("invalid-cloud-ledger");
+              }
+              const remoteData = parseFirestoreData(remote.data);
+              for (const { entry } of batchEntries) {
+                const duplicate = findDuplicateTransaction(remoteData.entries, entry.transactionNumber);
+                if (duplicate && duplicate.id !== entry.id) throw new Error("duplicate-transaction");
+              }
+            }
+
+            for (let index = 0; index < batchEntries.length; index += 1) {
+              const { entry, reference } = batchEntries[index];
+              const reservation = reservationSnapshots[index];
+              if (reservation.exists()) {
+                if (reservation.data().entryId !== entry.id) throw new Error("duplicate-transaction");
+              } else {
+                transaction.set(reference, {
+                  transactionNumber: entry.transactionNumber,
+                  entryId: entry.id,
+                  personId: entry.personId,
+                  createdAt: entry.occurredAt,
+                });
+              }
+            }
+          }));
+        }
+
+        return retryFirestoreWrite(() => runTransaction(database, async (transaction) => {
+          const ledgerSnapshot = await transaction.get(documentRef);
+          if (ledgerSnapshot.exists()) {
+            const remote = ledgerSnapshot.data();
+            if (remote.schemaVersion !== 1 || typeof remote.updatedAt !== "number" || !Number.isSafeInteger(remote.updatedAt) || remote.updatedAt < 0) {
+              throw new Error("invalid-cloud-ledger");
+            }
+            const remoteData = parseFirestoreData(remote.data);
+            for (const { entry } of indexedEntries) {
+              const duplicate = findDuplicateTransaction(remoteData.entries, entry.transactionNumber);
+              if (duplicate && duplicate.id !== entry.id) throw new Error("duplicate-transaction");
+            }
+          }
+          transaction.set(documentRef, payload);
+        }));
+      });
       writeQueue = pendingWrite;
       void pendingWrite.then(() => {
         if (!active) return;
@@ -109,7 +228,9 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
         const transient = isTransientFirestoreError(writeError);
         const code = (writeError as { code?: string }).code;
         setStatus(transient ? "offline" : "error");
-        setError(code === "permission-denied" || code === "unauthenticated"
+        setError(code === "duplicate-transaction"
+          ? "رُفضت المزامنة لأن رقم عملية موجوداً في سجل آخر على هذا الحساب. راجع سجل الحركات قبل المتابعة."
+          : code === "permission-denied" || code === "unauthenticated"
           ? "رفضت قواعد Firestore الكتابة لهذا الحساب؛ تحقق من نشر firestore.rules وتفعيل Google في Firebase."
           : "تعذرت مزامنة السجل الآن؛ ستبقى بياناتك محفوظة محلياً وتُعاد المحاولة تلقائياً.");
         if (transient) {
@@ -126,6 +247,64 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
       });
     };
     enqueueWrite.current = push;
+
+    appendReceipt.current = async (input) => {
+      if (!active || statusRef.current !== "synced" || !networkAvailableRef.current) throw new Error("cloud-not-synced");
+      const local = current.current;
+      if (findDuplicateTransaction(local.entries, input.transactionNumber)) throw new Error("duplicate-transaction");
+      const indexId = await transactionIndexId(input.transactionNumber);
+      const indexRef = doc(database, "users", uid, "transactionIds", indexId);
+      const occurredAt = new Date().toISOString();
+      const entry: LedgerEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        personId: input.personId,
+        kind: input.kind,
+        amount: input.amount,
+        note: input.note.trim(),
+        occurredAt,
+        deviceModel: input.deviceModel,
+        transactionNumber: input.transactionNumber.trim(),
+      };
+      const committed = await runTransaction(database, async (transaction) => {
+        const [reservation, ledgerSnapshot] = await Promise.all([
+          transaction.get(indexRef),
+          transaction.get(documentRef),
+        ]);
+        if (reservation.exists()) throw new Error("duplicate-transaction");
+
+        let baseData: LedgerData;
+        let baseRevision = 0;
+        if (ledgerSnapshot.exists()) {
+          const remote = ledgerSnapshot.data();
+          if (remote.schemaVersion !== 1 || typeof remote.updatedAt !== "number" || !Number.isSafeInteger(remote.updatedAt) || remote.updatedAt < 0) {
+            throw new Error("invalid-cloud-ledger");
+          }
+          baseData = parseFirestoreData(remote.data);
+          baseRevision = remote.updatedAt;
+          if (findDuplicateTransaction(baseData.entries, input.transactionNumber)) throw new Error("duplicate-transaction");
+        } else {
+          baseData = { people: local.people, entries: local.entries };
+          baseRevision = local.updatedAt;
+        }
+
+        if (!baseData.people.some((person) => person.id === input.personId)) throw new Error("person-not-found");
+        const nextData: LedgerData = { people: baseData.people, entries: [entry, ...baseData.entries] };
+        const revision = Math.max(Date.now(), baseRevision + 1, local.updatedAt + 1);
+        const payload: FirestoreLedgerDocument = { schemaVersion: 1, updatedAt: revision, data: nextData };
+        if (approximateDocumentBytes(payload) > 900_000) throw new Error("ledger-too-large");
+        transaction.set(documentRef, payload);
+        transaction.set(indexRef, { transactionNumber: input.transactionNumber.trim(), entryId: entry.id, personId: input.personId, createdAt: occurredAt });
+        return { data: nextData, revision };
+      });
+
+      if (active) {
+        lastHandledRevision.current = Math.max(lastHandledRevision.current, committed.revision);
+        local.replaceLedger(committed.data, committed.revision);
+        setError(null);
+        setStatus("synced");
+      }
+      return entry;
+    };
 
     const unsubscribe = onSnapshot(documentRef, { includeMetadataChanges: true }, (snapshot) => {
       if (!active) return;
@@ -227,6 +406,7 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
       if (retryTimer) clearTimeout(retryTimer);
       unsubscribe();
       if (enqueueWrite.current === push) enqueueWrite.current = null;
+      appendReceipt.current = null;
       initializedUid.current = null;
     };
   }, [user?.uid, ledger.ready]);
@@ -245,6 +425,10 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
     enqueueWrite.current({ people: ledger.people, entries: ledger.entries }, ledger.updatedAt);
   }, [user?.uid, ledger.ready, ledger.updatedAt, ledger.people, ledger.entries, networkAvailable]);
 
+  const addReceiptEntry = async (input: ReceiptEntryInput) => {
+    if (!user?.uid || !firestore || !appendReceipt.current) throw new Error("cloud-not-synced");
+    return appendReceipt.current(input);
+  };
   const ready = !user || !firebaseAuth || !firestore || (initialLoadDone && (initializedUid.current === user.uid || !networkAvailable));
-  return { status, error, ready, signedIn: Boolean(user), email: user?.email ?? null, displayName: user?.displayName ?? null };
+  return { status, error, ready, signedIn: Boolean(user), email: user?.email ?? null, displayName: user?.displayName ?? null, addReceiptEntry };
 }

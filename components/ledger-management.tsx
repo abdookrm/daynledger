@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { formatAmount, normalizeDigits, type LedgerEntry, type Person } from "@/lib/ledger";
 import type { BackupPreview } from "@/lib/ledger-backup";
+import { Text, TextInput, View } from "@/components/locale-native";
+import { translateText, type Language } from "@/lib/i18n";
 
 type Palette = { bg: string; card: string; text: string; muted: string; border: string; green: string; paleGreen: string; red: string; paleRed: string; input: string };
 
@@ -11,11 +13,11 @@ function Sheet({ visible, onClose, title, palette, children }: { visible: boolea
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.scrim}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="إغلاق" />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.sheetWrap}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.sheetWrap}>
         <View style={[styles.sheet, { backgroundColor: palette.bg }]}>
           <View style={styles.grabber} />
           <View style={styles.sheetHeader}><Text style={[styles.sheetTitle, { color: palette.text }]}>{title}</Text><Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: palette.card }]}><Ionicons name="close" size={20} color={palette.text} /></Pressable></View>
-          {children}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -68,54 +70,60 @@ export function BackupSheet({ visible, onClose, onExport, onImport, busy, palett
   </Sheet>;
 }
 
-export function confirmDeletePerson(person: Person, onConfirm: () => void) {
-  const message = `سيُحذف «${person.name}» وجميع حركاته من هذا الجهاز. لا يمكن التراجع عن هذا الحذف.`;
+export function confirmDeletePerson(person: Person, onConfirm: () => void, language: Language = "ar") {
+  const title = translateText(language, "حذف الشخص وسجله؟");
+  const message = translateText(language, "سيُحذف «{name}» وجميع حركاته من هذا الجهاز. لا يمكن التراجع عن هذا الحذف.", { name: person.name });
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(message)) onConfirm();
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
     return;
   }
-  Alert.alert("حذف الشخص وسجله؟", message, [
-    { text: "إلغاء", style: "cancel" },
-    { text: "حذف الشخص", style: "destructive", onPress: onConfirm },
+  Alert.alert(title, message, [
+    { text: translateText(language, "إلغاء"), style: "cancel" },
+    { text: translateText(language, "حذف الشخص"), style: "destructive", onPress: onConfirm },
   ]);
 }
 
-export function confirmSettlement(person: Person, balance: number, onConfirm: () => void) {
+export function confirmSettlement(person: Person, balance: number, onConfirm: () => void, language: Language = "ar") {
   if (balance === 0) return;
-  const amount = formatAmount(Math.abs(balance));
-  const message = `سيضيف التطبيق حركة أخيرة بقيمة ${amount} بعنوان «المبلغ المخلص» لتصفير حساب «${person.name}».`;
+  const amount = formatAmount(Math.abs(balance), language);
+  const title = translateText(language, "تأكيد تسوية الحساب");
+  const message = translateText(language, "سيضيف التطبيق حركة أخيرة بقيمة {amount} بعنوان «المبلغ المخلص» لتصفير حساب «{name}».", { amount, name: person.name });
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(message)) onConfirm();
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
     return;
   }
-  Alert.alert("تأكيد تسوية الحساب", message, [
-    { text: "إلغاء", style: "cancel" },
-    { text: "تسوية الحساب", onPress: onConfirm },
+  Alert.alert(title, message, [
+    { text: translateText(language, "إلغاء"), style: "cancel" },
+    { text: translateText(language, "تسوية الحساب"), onPress: onConfirm },
   ]);
 }
 
-export function confirmBackupImport(preview: BackupPreview, onConfirm: () => void) {
-  const counts = new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 0 });
-  const message = `الملف: ${preview.fileName}\nيحتوي ${counts.format(preview.data.people.length)} شخصاً و${counts.format(preview.data.entries.length)} حركة. سيستبدل السجل الحالي على هذا الجهاز.`;
+export function confirmBackupImport(preview: BackupPreview, onConfirm: () => void, language: Language = "ar") {
+  const counts = new Intl.NumberFormat(language === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 0 });
+  const title = translateText(language, "استيراد النسخة الاحتياطية؟");
+  const message = translateText(language, "الملف: {file}\nيحتوي {people} شخصاً و{entries} حركة. سيستبدل السجل الحالي على هذا الجهاز.", { file: preview.fileName, people: counts.format(preview.data.people.length), entries: counts.format(preview.data.entries.length) });
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(message)) onConfirm();
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
     return;
   }
-  Alert.alert("استيراد النسخة الاحتياطية؟", message, [
-    { text: "إلغاء", style: "cancel" },
-    { text: "استبدال السجل", style: "destructive", onPress: onConfirm },
+  Alert.alert(title, message, [
+    { text: translateText(language, "إلغاء"), style: "cancel" },
+    { text: translateText(language, "استبدال السجل"), style: "destructive", onPress: onConfirm },
   ]);
 }
 
-export function showNotice(title: string, message: string) {
-  if (Platform.OS === "web" && typeof window !== "undefined") window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
+export function showNotice(title: string, message: string, language: Language = "ar") {
+  const translatedTitle = translateText(language, title);
+  const translatedMessage = translateText(language, message);
+  if (Platform.OS === "web" && typeof window !== "undefined") window.alert(`${translatedTitle}\n\n${translatedMessage}`);
+  else Alert.alert(translatedTitle, translatedMessage);
 }
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(9,24,20,0.44)" },
   sheetWrap: { width: "100%", maxHeight: "94%" },
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 22, paddingTop: 10, paddingBottom: 28 },
+  sheetContent: { paddingBottom: 18, flexGrow: 0 },
   grabber: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#A7B0AB", opacity: 0.6, marginBottom: 17 },
   sheetHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
   sheetTitle: { fontSize: 20, fontWeight: "800" },

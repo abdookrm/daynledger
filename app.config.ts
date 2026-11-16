@@ -90,10 +90,12 @@ const config: ExpoConfig = {
     supportsTablet: true,
     bundleIdentifier: env.iosBundleId,
     "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "يحتاج سجل الديون إلى الكاميرا لتصوير إشعارات التحويل البنكي. / Debt Ledger uses the camera to scan bank transfer receipts."
       }
   },
   android: {
+    softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
       backgroundColor: "#145D49",
       foregroundImage: "./assets/images/android-icon-foreground.png",
@@ -126,6 +128,9 @@ const config: ExpoConfig = {
     "expo-asset",
     "expo-router",
     "expo-sharing",
+    "./plugins/with-local-receipt-archive",
+    ["expo-camera", { cameraPermission: "يحتاج سجل الديون إلى الكاميرا لتصوير إشعارات التحويل البنكي. / Debt Ledger uses the camera to scan bank transfer receipts." }],
+    ["react-native-glyph-ocr", { embedPacks: ["arabic"] }],
     [
       "expo-audio",
       {

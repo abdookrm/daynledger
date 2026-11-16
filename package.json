@@ -14,8 +14,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "db:push": "drizzle-kit generate && drizzle-kit migrate",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "qr": "node scripts/generate_qr.mjs"
   },
   "dependencies": {
@@ -36,6 +36,7 @@
     "expo-audio": "~57.0.5",
     "expo-auth-session": "~57.0.17",
     "expo-build-properties": "~57.0.21",
+    "expo-camera": "~57.0.6",
     "expo-constants": "~57.0.19",
     "expo-crypto": "~57.0.4",
     "expo-device": "~57.0.2",
@@ -66,6 +67,8 @@
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-gesture-handler": "~2.32.0",
+    "react-native-glyph-ocr": "^0.3.1",
+    "react-native-nitro-modules": "^0.37.2",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",

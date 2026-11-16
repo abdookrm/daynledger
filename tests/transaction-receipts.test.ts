@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+
+import { amountCandidateFromOcr, findDuplicateTransaction, normalizeTransactionNumber, validateReceiptFields } from "../lib/transaction-receipts";
+import type { LedgerEntry } from "../lib/ledger";
+
+const entry: LedgerEntry = {
+  id: "e1",
+  personId: "p1",
+  kind: "payment",
+  amount: 125,
+  note: "",
+  occurredAt: "2026-11-14T10:00:00.000Z",
+  deviceModel: "Pixel",
+  transactionNumber: " ٠٠١-AB ٢٣ ",
+};
+
+describe("transaction receipt values", () => {
+  it("normalizes Arabic digits, spacing and case for duplicate matching", () => {
+    expect(normalizeTransactionNumber("001-ab 23")).toBe("001-AB23");
+    expect(findDuplicateTransaction([entry], "001-AB23")?.id).toBe("e1");
+    expect(findDuplicateTransaction([entry], "001-AB24")).toBeUndefined();
+  });
+
+  it("reads Arabic decimal and thousands separators", () => {
+    expect(amountCandidateFromOcr("المبلغ ١٬٢٣٤٫٥٠ ر.س")).toBe("1234.5");
+    expect(amountCandidateFromOcr("SAR 1,234.50")).toBe("1234.5");
+  });
+
+  it("handles common English and Arabic amount formats", () => {
+    expect(amountCandidateFromOcr("Transfer amount: 450.75" )).toBe("450.75");
+    expect(amountCandidateFromOcr("المبلغ ٢٥٠")).toBe("250");
+    expect(amountCandidateFromOcr("لا يوجد مبلغ")).toBe("");
+  });
+
+  it("requires a transaction number and a positive finite amount", () => {
+    expect(validateReceiptFields("TRX-1", "١٢٫٥٠")).toEqual({ ok: true, transactionNumber: "TRX-1", amount: 12.5 });
+    expect(validateReceiptFields("", "20").ok).toBe(false);
+    expect(validateReceiptFields("TRX-1", "0").ok).toBe(false);
+  });
+});

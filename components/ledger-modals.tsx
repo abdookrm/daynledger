@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { evaluateExpression, formatAmount, formatDateTime, normalizeDigits, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
+import { Text, TextInput, View } from "@/components/locale-native";
+import { translateText, useLocale, type Language } from "@/lib/i18n";
 
 type Palette = { bg: string; card: string; text: string; muted: string; border: string; green: string; paleGreen: string; red: string; paleRed: string; input: string; white: string };
 
@@ -11,14 +13,14 @@ function Sheet({ visible, onClose, title, palette, children }: { visible: boolea
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.scrim}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="إغلاق" />
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.sheetWrap}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.sheetWrap}>
           <View style={[styles.sheet, { backgroundColor: palette.bg }]}>
             <View style={styles.grabber} />
             <View style={styles.sheetHeader}>
               <Text style={[styles.sheetTitle, { color: palette.text }]}>{title}</Text>
               <Pressable onPress={onClose} style={[styles.closeButton, { backgroundColor: palette.card }]}><Ionicons name="close" size={20} color={palette.text} /></Pressable>
             </View>
-            {children}
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -85,6 +87,7 @@ export function AddEntrySheet({ visible, person, onClose, onSubmit, onCalculator
 }
 
 export function CalculatorSheet({ visible, onClose, onUse, palette }: { visible: boolean; onClose: () => void; onUse: (value: number) => void; palette: Palette }) {
+  const { language } = useLocale();
   const [expression, setExpression] = useState("");
   const [error, setError] = useState(false);
   const result = useMemo(() => {
@@ -100,7 +103,7 @@ export function CalculatorSheet({ visible, onClose, onUse, palette }: { visible:
   return <Sheet visible={visible} onClose={onClose} title="الآلة الحاسبة" palette={palette}>
     <View style={[styles.calcDisplay, { backgroundColor: palette.card, borderColor: palette.border }]}>
       <Text numberOfLines={1} style={{ color: palette.muted, textAlign: "right", fontSize: 18 }}>{expression || "٠"}</Text>
-      <Text style={{ color: error ? palette.red : palette.text, textAlign: "right", fontSize: 30, fontWeight: "800", marginTop: 8 }}>{result === null ? (expression ? "…" : "0") : formatAmount(result)}</Text>
+      <Text style={{ color: error ? palette.red : palette.text, textAlign: "right", fontSize: 30, fontWeight: "800", marginTop: 8 }}>{result === null ? (expression ? "…" : "0") : formatAmount(result, language)}</Text>
     </View>
     <View style={styles.calcGrid}>
       {buttons.map((button) => {
@@ -115,26 +118,28 @@ export function CalculatorSheet({ visible, onClose, onUse, palette }: { visible:
   </Sheet>;
 }
 
-export function PersonHistorySheet({ visible, person, entries, balance, onClose, onAdd, onEdit, onEditName, onDeletePerson, onSettle, onDelete, palette }: { visible: boolean; person: Person | null; entries: LedgerEntry[]; balance: number; onClose: () => void; onAdd: () => void; onEdit: (entry: LedgerEntry) => void; onEditName: () => void; onDeletePerson: () => void; onSettle: () => void; onDelete: (entry: LedgerEntry) => void; palette: Palette }) {
+export function PersonHistorySheet({ visible, person, entries, balance, onClose, onAdd, onScanReceipt, onArchive, onEdit, onEditName, onDeletePerson, onSettle, onDelete, palette }: { visible: boolean; person: Person | null; entries: LedgerEntry[]; balance: number; onClose: () => void; onAdd: () => void; onScanReceipt: () => void; onArchive: () => void; onEdit: (entry: LedgerEntry) => void; onEditName: () => void; onDeletePerson: () => void; onSettle: () => void; onDelete: (entry: LedgerEntry) => void; palette: Palette }) {
+  const { language } = useLocale();
   const ordered = useMemo(() => [...entries].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [entries]);
   return <Sheet visible={visible && !!person} onClose={onClose} title="تفاصيل الحساب" palette={palette}>
     <View style={[styles.personHero, { backgroundColor: palette.card, borderColor: palette.border }]}>
       <View style={[styles.avatar, { backgroundColor: palette.paleGreen }]}><Text style={{ color: palette.green, fontSize: 18, fontWeight: "800" }}>{person?.name.slice(0, 1) || "؟"}</Text></View>
       <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontSize: 17, fontWeight: "800", textAlign: "right" }}>{person?.name}</Text><Text style={{ color: palette.muted, fontSize: 12, textAlign: "right", marginTop: 5 }}>{person?.direction === "receivable" ? "مستحق لي" : "مطلوب مني"}</Text></View>
-      <Text style={{ color: person?.direction === "receivable" ? palette.green : palette.red, fontSize: 16, fontWeight: "800" }}>{formatAmount(balance)}</Text>
+      <Text style={{ color: person?.direction === "receivable" ? palette.green : palette.red, fontSize: 16, fontWeight: "800" }}>{formatAmount(balance, language)}</Text>
     </View>
     <View style={styles.personActions}>
       <Pressable onPress={onEditName} style={[styles.personAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="create-outline" size={16} color={palette.green} /><Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>تعديل الاسم</Text></Pressable>
       <Pressable onPress={onDeletePerson} style={[styles.personAction, { backgroundColor: palette.paleRed, borderColor: palette.paleRed }]}><Ionicons name="trash-outline" size={16} color={palette.red} /><Text style={{ color: palette.red, fontSize: 12, fontWeight: "700" }}>حذف الشخص</Text></Pressable>
+      <Pressable onPress={onArchive} style={[styles.personAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="images-outline" size={16} color={palette.green} /><Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>صور الإشعارات</Text></Pressable>
     </View>
-    <View style={styles.historyHeader}><Text style={{ color: palette.text, fontWeight: "800", fontSize: 15 }}>سجل الحركات</Text><Pressable onPress={onAdd} style={styles.addSmall}><Ionicons name="add" size={17} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>حركة جديدة</Text></Pressable></View>
+    <View style={styles.historyHeader}><Text style={{ color: palette.text, fontWeight: "800", fontSize: 15 }}>سجل الحركات</Text><View style={styles.historyActions}><Pressable onPress={onScanReceipt} style={styles.addSmall}><Ionicons name="camera-outline" size={16} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>تصوير إيصال</Text></Pressable><Pressable onPress={onAdd} style={styles.addSmall}><Ionicons name="add" size={17} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>حركة جديدة</Text></Pressable></View></View>
     <ScrollView style={{ maxHeight: 330 }} showsVerticalScrollIndicator={false}>
       {ordered.length === 0 ? <View style={styles.emptyHistory}><Ionicons name="receipt-outline" size={24} color={palette.muted} /><Text style={{ color: palette.muted, marginTop: 8 }}>لا توجد حركات بعد</Text></View> : ordered.map((entry) => <View key={entry.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
-        <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "right" }}>{entry.kind === "debt" ? "مبلغ مضاف" : "سداد"}{entry.note ? ` · ${entry.note}` : ""}</Text><Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 4 }}>{formatDateTime(entry.occurredAt)} · {entry.deviceModel}</Text>{entry.updatedAt && <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>عُدلت {formatDateTime(entry.updatedAt)} · {entry.updatedByDevice}</Text>}</View>
-        <View style={{ alignItems: "flex-end", gap: 7 }}><Text style={{ color: entry.kind === "debt" ? palette.green : palette.red, fontWeight: "800" }}>{entry.kind === "debt" ? "+" : "−"}{formatAmount(entry.amount)}</Text><View style={styles.entryActions}><Pressable onPress={() => onEdit(entry)} hitSlop={8} accessibilityLabel="تعديل الحركة"><Ionicons name="create-outline" size={17} color={palette.green} /></Pressable><Pressable onPress={() => onDelete(entry)} hitSlop={8} accessibilityLabel="حذف الحركة"><Ionicons name="trash-outline" size={16} color={palette.muted} /></Pressable></View></View>
+        <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "right" }}>{entry.kind === "debt" ? "مبلغ مضاف" : "سداد"}{entry.note ? ` · ${entry.note}` : ""}</Text>{entry.transactionNumber ? <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>رقم العملية: {entry.transactionNumber}</Text> : null}<Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 4 }}>{formatDateTime(entry.occurredAt, language)} · {entry.deviceModel}</Text>{entry.updatedAt && <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>عُدلت {formatDateTime(entry.updatedAt, language)} · {entry.updatedByDevice}</Text>}</View>
+        <View style={{ alignItems: "flex-end", gap: 7 }}><Text style={{ color: entry.kind === "debt" ? palette.green : palette.red, fontWeight: "800" }}>{entry.kind === "debt" ? "+" : "−"}{formatAmount(entry.amount, language)}</Text><View style={styles.entryActions}><Pressable onPress={() => onEdit(entry)} hitSlop={8} accessibilityLabel="تعديل الحركة"><Ionicons name="create-outline" size={17} color={palette.green} /></Pressable><Pressable onPress={() => onDelete(entry)} hitSlop={8} accessibilityLabel="حذف الحركة"><Ionicons name="trash-outline" size={16} color={palette.muted} /></Pressable></View></View>
       </View>)}
     </ScrollView>
-    {balance === 0 ? <View style={[styles.settledBanner, { backgroundColor: palette.paleGreen }]}><Ionicons name="checkmark-circle-outline" size={18} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700", fontSize: 13 }}>الحساب مسدد بالكامل</Text></View> : <ActionButton title={`تحديد كمسدد · ${formatAmount(Math.abs(balance))}`} onPress={onSettle} palette={palette} />}
+    {balance === 0 ? <View style={[styles.settledBanner, { backgroundColor: palette.paleGreen }]}><Ionicons name="checkmark-circle-outline" size={18} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700", fontSize: 13 }}>الحساب مسدد بالكامل</Text></View> : <ActionButton title={`تحديد كمسدد · ${formatAmount(Math.abs(balance), language)}`} onPress={onSettle} palette={palette} />}
   </Sheet>;
 }
 
@@ -154,14 +159,27 @@ export function SyncInfoSheet({ visible, onClose, storageStatus, cloudStatus, cl
   </Sheet>;
 }
 
-export function confirmDelete(entry: LedgerEntry, onConfirm: () => void) {
+export function SettingsSheet({ visible, onClose, language, onSelectLanguage, palette }: { visible: boolean; onClose: () => void; language: Language; onSelectLanguage: (language: Language) => void; palette: Palette }) {
+  const { t, isRTL } = useLocale();
+  const options: { id: Language; label: string }[] = [{ id: "ar", label: "العربية" }, { id: "en", label: "الإنجليزية" }];
+  return <Sheet visible={visible} onClose={onClose} title={t("الإعدادات")} palette={palette}>
+    <Text style={[styles.fieldLabel, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("اللغة")}</Text>
+    <View style={[styles.languageChoices, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
+      {options.map((option) => <Pressable key={option.id} onPress={() => { onSelectLanguage(option.id); onClose(); }} style={[styles.languageChoice, { backgroundColor: language === option.id ? palette.paleGreen : palette.card, borderColor: language === option.id ? palette.green : palette.border }]}><Text style={{ color: language === option.id ? palette.green : palette.text, fontWeight: "800" }}>{t(option.label)}</Text>{language === option.id ? <Ionicons name="checkmark-circle" size={17} color={palette.green} /> : null}</Pressable>)}
+    </View>
+  </Sheet>;
+}
+
+export function confirmDelete(entry: LedgerEntry, onConfirm: () => void, language: Language = "ar") {
+  const title = translateText(language, "حذف الحركة؟");
+  const message = translateText(language, "سيُعاد احتساب الرصيد بعد حذف حركة {amount}.", { amount: formatAmount(entry.amount, language) });
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(`حذف حركة بقيمة ${formatAmount(entry.amount)}؟`)) onConfirm();
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
     return;
   }
-  Alert.alert("حذف الحركة؟", `سيُعاد احتساب الرصيد بعد حذف حركة ${formatAmount(entry.amount)}.`, [
-    { text: "إلغاء", style: "cancel" },
-    { text: "حذف", style: "destructive", onPress: onConfirm },
+  Alert.alert(title, message, [
+    { text: translateText(language, "إلغاء"), style: "cancel" },
+    { text: translateText(language, "حذف"), style: "destructive", onPress: onConfirm },
   ]);
 }
 
@@ -169,6 +187,7 @@ const styles = StyleSheet.create({
   scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(9,24,20,0.44)" },
   sheetWrap: { width: "100%", maxHeight: "94%" },
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 22, paddingTop: 10, paddingBottom: 28 },
+  sheetContent: { paddingBottom: 18, flexGrow: 0 },
   grabber: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#A7B0AB", opacity: 0.6, marginBottom: 17 },
   sheetHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
   sheetTitle: { fontSize: 20, fontWeight: "800" },
@@ -190,9 +209,10 @@ const styles = StyleSheet.create({
   personHero: { borderRadius: 17, padding: 13, flexDirection: "row-reverse", alignItems: "center", gap: 11, borderWidth: 1 },
   avatar: { width: 43, height: 43, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   historyHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 21, marginBottom: 8 },
+  historyActions: { flexDirection: "row-reverse", alignItems: "center", gap: 12 },
   addSmall: { flexDirection: "row-reverse", alignItems: "center", gap: 3 },
   historyRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
-  personActions: { flexDirection: "row-reverse", gap: 8, marginTop: 9 },
+  personActions: { flexDirection: "row-reverse", gap: 6, marginTop: 9 },
   personAction: { flex: 1, minHeight: 38, borderRadius: 12, borderWidth: 1, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 6 },
   entryActions: { flexDirection: "row-reverse", gap: 11, alignItems: "center" },
   settledBanner: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, paddingVertical: 13, marginTop: 12 },
@@ -203,4 +223,6 @@ const styles = StyleSheet.create({
   requirementBox: { borderWidth: 1, borderRadius: 15, padding: 13, marginTop: 17, marginBottom: 9 },
   cloudState: { borderWidth: 1, borderRadius: 14, padding: 13, flexDirection: "row-reverse", alignItems: "center", gap: 8, marginBottom: 15 },
   cloudDot: { width: 8, height: 8, borderRadius: 4 },
+  languageChoices: { gap: 10 },
+  languageChoice: { flex: 1, minHeight: 49, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
 });

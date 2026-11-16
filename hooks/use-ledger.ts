@@ -101,7 +101,7 @@ export function useLedger(userId: string | null = null) {
     return person;
   }, [nextRevision]);
 
-  const addEntry = useCallback((personId: string, kind: EntryKind, amount: number, note: string, deviceModel: string) => {
+  const addEntry = useCallback((personId: string, kind: EntryKind, amount: number, note: string, deviceModel: string, transactionNumber?: string) => {
     const entry: LedgerEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       personId,
@@ -110,6 +110,7 @@ export function useLedger(userId: string | null = null) {
       note: note.trim(),
       occurredAt: new Date().toISOString(),
       deviceModel,
+      ...(transactionNumber?.trim() ? { transactionNumber: transactionNumber.trim() } : {}),
     };
     setUpdatedAt(nextRevision());
     setData((current) => ({ ...current, entries: [entry, ...current.entries] }));

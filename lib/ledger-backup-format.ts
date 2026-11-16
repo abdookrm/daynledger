@@ -1,4 +1,5 @@
 import type { LedgerData, LedgerEntry, Person } from "@/lib/ledger";
+import { normalizeTransactionNumber } from "./transaction-receipts";
 
 export const BACKUP_FORMAT = "daynledger-backup";
 export const BACKUP_VERSION = 1;
@@ -62,6 +63,7 @@ export function parseBackupJson(source: string): LedgerData {
 
   const entries: LedgerEntry[] = [];
   const entryIds = new Set<string>();
+  const transactionNumbers = new Set<string>();
   for (const value of rawEntries) {
     if (!isRecord(value)) throw new Error("يوجد سجل حركة غير صالح في الملف.");
     const id = requiredText(value.id, "معرّف الحركة", 160);
@@ -83,6 +85,13 @@ export function parseBackupJson(source: string): LedgerData {
       occurredAt: validDate(value.occurredAt, "تاريخ الحركة"),
       deviceModel,
     };
+    if (value.transactionNumber !== undefined) {
+      const transactionNumber = requiredText(value.transactionNumber, "رقم العملية", 180).trim();
+      const normalizedNumber = normalizeTransactionNumber(transactionNumber);
+      if (transactionNumbers.has(normalizedNumber)) throw new Error("يوجد رقم عملية مكرر في ملف النسخة.");
+      transactionNumbers.add(normalizedNumber);
+      entry.transactionNumber = transactionNumber;
+    }
     if (value.updatedAt !== undefined) {
       entry.updatedAt = validDate(value.updatedAt, "تاريخ تعديل الحركة");
       entry.updatedByDevice = requiredText(value.updatedByDevice, "جهاز تعديل الحركة", 240);
