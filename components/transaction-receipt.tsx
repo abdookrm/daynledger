@@ -29,6 +29,7 @@ type Props = {
 export function TransactionReceiptSheet({ visible, person, people, initialImageUri, entries, cloudStatus, signedIn, palette, onClose, onSubmit }: Props) {
   const { t, isRTL } = useLocale();
   const [personId, setPersonId] = useState(person?.id ?? "");
+  const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const [kind, setKind] = useState<EntryKind>("payment");
   const [amount, setAmount] = useState("");
   const [transactionNumber, setTransactionNumber] = useState("");
@@ -101,6 +102,7 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
 
   const fieldStatus = signedIn && cloudStatus === "synced" ? t("تحقق سحابي مؤكد") : t("فحص محلي فقط");
   const fieldStatusColor = signedIn && cloudStatus === "synced" ? palette.green : palette.muted;
+  const selectedPerson = people.find((item) => item.id === personId);
   const valid = validateReceiptFields(transactionNumber, amount).ok && !!personId;
 
   return <>
@@ -129,7 +131,34 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
                 </View>
               </View> : null}
 
-              <Text style={[styles.label,{color:palette.muted,textAlign:"right"}]}>اختر الزبون</Text><View style={{flexDirection:"row-reverse",flexWrap:"wrap",gap:6}}>{people.map(p=><Pressable key={p.id} onPress={()=>setPersonId(p.id)} style={{padding:9,borderRadius:11,backgroundColor:personId===p.id?palette.paleGreen:palette.card,borderWidth:1,borderColor:personId===p.id?palette.green:palette.border}}><Text style={{color:personId===p.id?palette.green:palette.text}}>{p.name}</Text></Pressable>)}</View>
+              <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("اختر الزبون")}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: personPickerOpen }}
+                onPress={() => setPersonPickerOpen((open) => !open)}
+                style={[styles.personPicker, { backgroundColor: palette.input, borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}
+              >
+                <Text style={{ color: selectedPerson ? palette.text : palette.muted, flex: 1, textAlign: isRTL ? "right" : "left" }}>
+                  {selectedPerson?.name ?? t("اختر الزبون")}
+                </Text>
+                <Ionicons name={personPickerOpen ? "chevron-up" : "chevron-down"} size={18} color={palette.muted} />
+              </Pressable>
+              {personPickerOpen ? (
+                <View style={[styles.personDropdown, { backgroundColor: palette.card, borderColor: palette.border }]}>
+                  <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 190 }}>
+                    {people.length ? people.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => { setPersonId(item.id); setPersonPickerOpen(false); }}
+                        style={[styles.personOption, { borderBottomColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}
+                      >
+                        <Text style={{ color: item.id === personId ? palette.green : palette.text, flex: 1, textAlign: isRTL ? "right" : "left" }}>{item.name}</Text>
+                        {item.id === personId ? <Ionicons name="checkmark" size={18} color={palette.green} /> : null}
+                      </Pressable>
+                    )) : <Text style={{ color: palette.muted, padding: 12, textAlign: isRTL ? "right" : "left" }}>{t("لا يوجد زبائن")}</Text>}
+                  </ScrollView>
+                </View>
+              ) : null}
               <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("اختر نوع الحركة")}</Text>
               <View style={[styles.row, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
                 {([{ id: "debt", text: "إضافة/خصم مبلغ" }, { id: "payment", text: "سداد دين" }] as const).map((option) => <Pressable key={option.id} onPress={() => setKind(option.id)} style={[styles.kind, { borderColor: kind === option.id ? palette.green : palette.border, backgroundColor: kind === option.id ? palette.paleGreen : palette.card }]}><Text style={{ color: kind === option.id ? palette.green : palette.text, fontWeight: "800" }}>{t(option.text)}</Text></Pressable>)}
@@ -168,6 +197,9 @@ const styles = StyleSheet.create({
   previewImage: { width: 58, height: 68, borderRadius: 8, backgroundColor: "#DDD" },
   cameraButton: { minHeight: 45, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center", gap: 8, marginTop: 9 },
   linesBox: { borderWidth: 1, borderRadius: 14, padding: 10, marginTop: 10 },
+  personPicker: { minHeight: 48, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, alignItems: "center", gap: 10 },
+  personDropdown: { borderWidth: 1, borderRadius: 13, overflow: "hidden", marginTop: 5 },
+  personOption: { minHeight: 44, alignItems: "center", paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 8 },
   label: { fontSize: 12, fontWeight: "800", marginTop: 12, marginBottom: 6 },
   subHint: { fontSize: 11, marginBottom: 7 },
   ocrLine: { borderWidth: 1, borderRadius: 9, padding: 9, marginBottom: 6 },

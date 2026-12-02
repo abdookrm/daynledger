@@ -148,6 +148,8 @@ const ENGLISH: Record<string, string> = {
   "تصوير إشعار التحويل": "Scan transfer receipt",
   "أرشيف إشعارات التحويل": "Transfer receipt archive",
   "صور الإشعارات": "Receipt images",
+  "اختر الزبون": "Choose customer",
+  "لا يوجد زبائن": "No customers yet",
   "التقاط صورة": "Take photo",
   "التقاط وحفظ الصورة": "Capture and save photo",
   "افتح الكاميرا لتصوير إشعار التحويل.": "Open the camera to photograph the transfer receipt.",
