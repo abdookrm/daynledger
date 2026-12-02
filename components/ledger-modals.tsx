@@ -159,7 +159,8 @@ export function SyncInfoSheet({ visible, onClose, storageStatus, cloudStatus, cl
   </Sheet>;
 }
 
-export function SettingsSheet({ visible, onClose, language, onSelectLanguage, palette }: { visible: boolean; onClose: () => void; language: Language; onSelectLanguage: (language: Language) => void; palette: Palette }) {
+type DriveSettings = { state: string; message: string; accountEmail: string; available: boolean; requestReady: boolean; busy?: boolean; onConnect: () => void; onDisconnect: () => void; onSync: () => void; onRestorePhotos: () => void };
+export function SettingsSheet({ visible, onClose, language, onSelectLanguage, palette, backup, drive }: { visible: boolean; onClose: () => void; language: Language; onSelectLanguage: (language: Language) => void; palette: Palette; backup?: { busy: boolean; onExport: () => void; onImport: () => void }; drive?: DriveSettings }) {
   const { t, isRTL } = useLocale();
   const options: { id: Language; label: string }[] = [{ id: "ar", label: "العربية" }, { id: "en", label: "الإنجليزية" }];
   return <Sheet visible={visible} onClose={onClose} title={t("الإعدادات")} palette={palette}>
@@ -167,6 +168,23 @@ export function SettingsSheet({ visible, onClose, language, onSelectLanguage, pa
     <View style={[styles.languageChoices, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
       {options.map((option) => <Pressable key={option.id} onPress={() => { onSelectLanguage(option.id); onClose(); }} style={[styles.languageChoice, { backgroundColor: language === option.id ? palette.paleGreen : palette.card, borderColor: language === option.id ? palette.green : palette.border }]}><Text style={{ color: language === option.id ? palette.green : palette.text, fontWeight: "800" }}>{t(option.label)}</Text>{language === option.id ? <Ionicons name="checkmark-circle" size={17} color={palette.green} /> : null}</Pressable>)}
     </View>
+    {backup ? <>
+      <Text style={[styles.fieldLabel, { color: palette.muted, textAlign: isRTL ? "right" : "left", marginTop: 20 }]}>{t("نسخ البيانات واستعادتها")}</Text>
+      <Text style={{ color: palette.muted, fontSize: 12, lineHeight: 18, textAlign: isRTL ? "right" : "left" }}>{t("احفظ أو استعد ملف JSON محلياً. صور الإشعارات لا تدخل في هذا الملف.")}</Text>
+      <ActionButton title={backup.busy ? t("جارٍ تجهيز الملف…") : t("تصدير نسخة إلى ملف")} onPress={backup.onExport} palette={palette} disabled={backup.busy} />
+      <ActionButton title={backup.busy ? t("جارٍ قراءة الملف…") : t("استيراد نسخة من ملف")} onPress={backup.onImport} palette={palette} disabled={backup.busy} secondary />
+    </> : null}
+    {drive ? <>
+      <Text style={[styles.fieldLabel, { color: palette.muted, textAlign: isRTL ? "right" : "left", marginTop: 20 }]}>{t("Google Drive")}</Text>
+      <Text style={{ color: palette.muted, fontSize: 12, lineHeight: 19, textAlign: isRTL ? "right" : "left" }}>{drive.accountEmail ? `${t("الحساب")}: ${drive.accountEmail}` : drive.available ? t("يربط Drive نسخة بيانات مستقلة وصور الإشعارات على هذا الحساب.") : t("ربط Google Drive متاح في تطبيق الهاتف فقط.")}</Text>
+      {drive.message ? <Text style={{ color: drive.state === "error" ? palette.red : palette.green, fontSize: 12, lineHeight: 19, textAlign: isRTL ? "right" : "left", marginTop: 7 }}>{t(drive.message)}</Text> : null}
+      {!drive.available ? null : drive.state === "connected" || drive.state === "syncing" ? <>
+        <ActionButton title={drive.state === "syncing" || drive.busy ? t("جارٍ تحديث النسخة…") : t("مزامنة الآن")} onPress={drive.onSync} palette={palette} disabled={drive.state === "syncing" || drive.busy} />
+        <ActionButton title={drive.busy ? t("جارٍ استعادة الصور…") : t("استعادة صور الإشعارات من Drive")} onPress={drive.onRestorePhotos} palette={palette} secondary disabled={drive.busy} />
+        <ActionButton title={t("فصل Drive من هذا الجهاز")} onPress={drive.onDisconnect} palette={palette} secondary />
+      </> : <ActionButton title={drive.state === "connecting" ? t("جارٍ الربط…") : t("ربط Google Drive")} onPress={drive.onConnect} palette={palette} disabled={!drive.requestReady || drive.state === "connecting"} />}
+      <Text style={{ color: palette.muted, fontSize: 10, lineHeight: 17, textAlign: isRTL ? "right" : "left", marginTop: 8 }}>{t("تحتاج إعداد OAuth الأصلي في Google Cloud؛ راجع GOOGLE_DRIVE_SETUP.md. صور Drive منفصلة عن Firestore والنسخة JSON.")}</Text>
+    </> : null}
   </Sheet>;
 }
 

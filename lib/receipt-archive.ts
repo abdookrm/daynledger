@@ -1,20 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
-
 export type ReceiptPhoto = { id: string; personId: string; uri: string; capturedAt: string };
-
 const INDEX_PREFIX = "daynledger.receipt-photos.v1:";
 const ROOT_NAME = "daynledger-receipt-photos";
-
-function indexKey(personId: string) {
-  return `${INDEX_PREFIX}${encodeURIComponent(personId)}`;
-}
-
-function personFolder(personId: string) {
-  return new Directory(new Directory(Paths.document, ROOT_NAME), encodeURIComponent(personId));
-}
-
+function indexKey(personId: string) { return `${INDEX_PREFIX}${encodeURIComponent(personId)}`; }
+function personFolder(personId: string) { return new Directory(new Directory(Paths.document, ROOT_NAME), encodeURIComponent(personId)); }
 function parsePhotos(raw: string | null, personId: string): ReceiptPhoto[] {
   if (!raw) return [];
   try {
@@ -26,17 +17,13 @@ function parsePhotos(raw: string | null, personId: string): ReceiptPhoto[] {
       const item = value as Partial<ReceiptPhoto>;
       return typeof item.id === "string" && item.personId === personId && typeof item.uri === "string" && item.uri.startsWith(folderUri) && typeof item.capturedAt === "string" && Number.isFinite(Date.parse(item.capturedAt));
     });
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
-
 export async function listReceiptPhotos(personId: string): Promise<ReceiptPhoto[]> {
   if (Platform.OS === "web") return [];
   const raw = await AsyncStorage.getItem(indexKey(personId));
   return parsePhotos(raw, personId).sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)).filter((photo) => new File(photo.uri).exists);
 }
-
 export async function saveReceiptPhoto(personId: string, sourceUri: string): Promise<ReceiptPhoto> {
   if (Platform.OS === "web") throw new Error("حفظ الصور محلياً متاح في تطبيق الهاتف فقط.");
   if (!sourceUri.startsWith("file://")) throw new Error("تعذر حفظ الصورة من مصدر غير محلي.");
@@ -55,7 +42,14 @@ export async function saveReceiptPhoto(personId: string, sourceUri: string): Pro
   }
   return photo;
 }
-
+export async function restoreReceiptPhoto(photo: ReceiptPhoto): Promise<void> {
+  if (Platform.OS === "web") throw new Error("استعادة الصور متاحة في تطبيق الهاتف فقط.");
+  const file = new File(photo.uri);
+  if (!file.exists) throw new Error("ملف الصورة المستعادة غير موجود.");
+  const current = await listReceiptPhotos(photo.personId);
+  const withoutDuplicate = current.filter((item) => item.id !== photo.id);
+  await AsyncStorage.setItem(indexKey(photo.personId), JSON.stringify([photo, ...withoutDuplicate]));
+}
 export async function deleteReceiptPhoto(personId: string, photoId: string): Promise<void> {
   const current = await listReceiptPhotos(personId);
   const target = current.find((photo) => photo.id === photoId);
@@ -66,14 +60,10 @@ export async function deleteReceiptPhoto(personId: string, photoId: string): Pro
   if (remaining.length) await AsyncStorage.setItem(indexKey(personId), JSON.stringify(remaining));
   else await AsyncStorage.removeItem(indexKey(personId));
 }
-
 export async function deleteReceiptArchive(personId: string): Promise<void> {
   if (Platform.OS === "web") return;
   const current = await listReceiptPhotos(personId);
-  current.forEach((photo) => {
-    const file = new File(photo.uri);
-    if (file.exists) file.delete();
-  });
+  current.forEach((photo) => { const file = new File(photo.uri); if (file.exists) file.delete(); });
   await AsyncStorage.removeItem(indexKey(personId));
   const folder = personFolder(personId);
   if (folder.exists) folder.delete();

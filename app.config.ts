@@ -25,6 +25,13 @@ const bundleId =
 // e.g., "space.manus.my.app.t20240115103045" -> "manus20240115103045"
 const timestamp = bundleId.split(".").pop()?.replace(/^t/, "") ?? "";
 const schemeFromBundleId = `manus${timestamp}`;
+const googleRedirectScheme = (clientId: string | undefined) => {
+  if (!clientId) return undefined;
+  const clientPrefix = clientId.replace(/\.apps\.googleusercontent\.com$/, "");
+  return clientPrefix && clientPrefix !== clientId ? `com.googleusercontent.apps.${clientPrefix}` : undefined;
+};
+const iosGoogleScheme = googleRedirectScheme(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+const androidGoogleScheme = googleRedirectScheme(process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID);
 
 const firebaseFields = ["apiKey", "authDomain", "projectId", "appId", "messagingSenderId"] as const;
 let firebaseClientConfig: Record<string, string> | null = null;
@@ -84,7 +91,7 @@ const config: ExpoConfig = {
   extra: publicRuntime,
   orientation: "portrait",
   icon: "./assets/images/icon.png",
-  scheme: env.scheme,
+  scheme: [env.scheme, iosGoogleScheme].filter((value): value is string => Boolean(value)),
   userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: true,
@@ -117,6 +124,11 @@ const config: ExpoConfig = {
         ],
         category: ["BROWSABLE", "DEFAULT"],
       },
+      ...(androidGoogleScheme ? [{
+        action: "VIEW",
+        data: [{ scheme: androidGoogleScheme, pathPrefix: "/oauth2redirect" }],
+        category: ["BROWSABLE", "DEFAULT"],
+      }] : []),
     ],
   },
   web: {
