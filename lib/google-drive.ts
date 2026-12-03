@@ -7,8 +7,9 @@ const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const DATA_FOLDER = "سجل الديون - البيانات";
 const PHOTOS_FOLDER = "سجل الديون - الصور";
+const BACKUPS_FOLDER = "سجل الديون - النسخ الأسبوعية";
 const DATA_FILE = "daynledger-ledger.json";
-export type DriveWorkspace = { dataFolderId: string; photosFolderId: string; ledgerFileId: string | null };
+export type DriveWorkspace = { dataFolderId: string; photosFolderId: string; backupsFolderId: string; ledgerFileId: string | null };
 type DriveFile = { id: string; name: string; mimeType?: string; modifiedTime?: string; appProperties?: Record<string, string> };
 export type DriveLedgerSnapshot = { data: LedgerData; updatedAt: number };
 
@@ -28,21 +29,22 @@ async function findFiles(token: string, query: string, fields = "files(id,name,m
   return result.files ?? [];
 }
 function quoteQuery(value: string) { return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
-async function createFolder(token: string, name: string) {
+async function createFolder(token: string, name: string, parentId = "root") {
   const result = await request<DriveFile>(token, "/files?fields=id,name,mimeType", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: ["root"] }),
+    body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parentId] }),
   });
   return result.id;
 }
-async function findOrCreateFolder(token: string, name: string) {
-  const found = await findFiles(token, `name='${quoteQuery(name)}' and mimeType='${FOLDER_MIME}' and 'root' in parents and trashed=false`);
-  return found[0]?.id ?? createFolder(token, name);
+async function findOrCreateFolder(token: string, name: string, parentId = "root") {
+  const found = await findFiles(token, `name='${quoteQuery(name)}' and mimeType='${FOLDER_MIME}' and '${parentId}' in parents and trashed=false`);
+  return found[0]?.id ?? createFolder(token, name, parentId);
 }
 export async function prepareDriveWorkspace(token: string): Promise<DriveWorkspace> {
   const [dataFolderId, photosFolderId] = await Promise.all([findOrCreateFolder(token, DATA_FOLDER), findOrCreateFolder(token, PHOTOS_FOLDER)]);
+  const backupsFolderId = await findOrCreateFolder(token, BACKUPS_FOLDER, dataFolderId);
   const files = await findFiles(token, `'${dataFolderId}' in parents and name='${DATA_FILE}' and trashed=false`);
-  return { dataFolderId, photosFolderId, ledgerFileId: files[0]?.id ?? null };
+  return { dataFolderId, photosFolderId, backupsFolderId, ledgerFileId: files[0]?.id ?? null };
 }
 function encodeMultipart(metadata: unknown, content: string | Uint8Array, mimeType: string) {
   const boundary = `daynledger_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
@@ -106,6 +108,18 @@ export async function uploadReceiptPhoto(token: string, workspace: DriveWorkspac
     appProperties: { daynledgerPhotoId: photo.id, daynledgerPersonId: photo.personId, capturedAt: photo.capturedAt },
   }, await file.bytes(), "image/jpeg");
   return id.id;
+}
+export async function uploadScheduledBackup(token: string, workspace: DriveWorkspace, name: string, bytes: Uint8Array): Promise<void> {
+  await createMultipartFile(token, {
+    name, mimeType: "application/zip", parents: [workspace.backupsFolderId],
+    appProperties: { daynledgerBackup: "weekly" },
+  }, bytes, "application/zip");
+}
+export async function pruneScheduledBackups(token: string, workspace: DriveWorkspace, keep = 5): Promise<void> {
+  const files = await findFiles(token, `'${workspace.backupsFolderId}' in parents and trashed=false`);
+  const backups = files.filter((file) => file.appProperties?.daynledgerBackup === "weekly" && file.name.startsWith("daynledger-backup-") && file.name.endsWith(".zip"))
+    .sort((left, right) => (right.modifiedTime ?? "").localeCompare(left.modifiedTime ?? ""));
+  await Promise.all(backups.slice(Math.max(0, keep)).map((file) => deleteDriveFile(token, file.id)));
 }
 export async function removeDriveReceipt(token: string, driveFileId: string) {
   await request<void>(token, `/files/${encodeURIComponent(driveFileId)}`, { method: "DELETE" });

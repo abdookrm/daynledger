@@ -33,19 +33,6 @@ const googleRedirectScheme = (clientId: string | undefined) => {
 const iosGoogleScheme = googleRedirectScheme(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 const androidGoogleScheme = googleRedirectScheme(process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID);
 
-const firebaseFields = ["apiKey", "authDomain", "projectId", "appId", "messagingSenderId"] as const;
-let firebaseClientConfig: Record<string, string> | null = null;
-try {
-  const candidate = JSON.parse(process.env.EXPO_PUBLIC_FIREBASE_CONFIG ?? "{}") as Record<string, unknown>;
-  if (firebaseFields.every((field) => typeof candidate[field] === "string" && candidate[field])) {
-    firebaseClientConfig = Object.fromEntries(
-      [...firebaseFields, "storageBucket"].flatMap((field) => typeof candidate[field] === "string" && candidate[field] ? [[field, candidate[field] as string]] : []),
-    );
-  }
-} catch {
-  firebaseClientConfig = null;
-}
-
 const env = {
   // App branding - update these values directly (do not use env vars)
   appName: "سجل الديون",
@@ -76,9 +63,7 @@ const publicRuntime = {
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
-  firebaseClientConfig,
-  googleOAuthClientIds: {
-    web: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? "",
+  googleDriveOAuthClientIds: {
     android: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ?? "",
     ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? "",
   },
@@ -87,7 +72,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.0.0",
+  version: "1.1.0",
   extra: publicRuntime,
   orientation: "portrait",
   icon: "./assets/images/icon.png",
@@ -139,6 +124,7 @@ const config: ExpoConfig = {
   plugins: [
     "expo-asset",
     "expo-router",
+    "expo-background-task",
     "expo-sharing",
     "./plugins/with-local-receipt-archive",
     ["expo-camera", { cameraPermission: "يحتاج سجل الديون إلى الكاميرا لتصوير إشعارات التحويل البنكي. / Debt Ledger uses the camera to scan bank transfer receipts." }],

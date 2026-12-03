@@ -10,7 +10,7 @@ import { Text, View } from "@/components/locale-native";
 
 type Palette = { bg: string; card: string; text: string; muted: string; border: string; green: string; red: string; paleRed: string };
 
-export function ReceiptArchiveSheet({ visible, person, palette, onClose }: { visible: boolean; person: Person | null; palette: Palette; onClose: () => void }) {
+export function ReceiptArchiveSheet({ visible, person, palette, onClose, onPhotoSaved }: { visible: boolean; person: Person | null; palette: Palette; onClose: () => void; onPhotoSaved?: (photo: ReceiptPhoto) => Promise<boolean> }) {
   const { t, isRTL } = useLocale();
   const personId = person?.id;
   const [photos, setPhotos] = useState<ReceiptPhoto[]>([]);
@@ -43,7 +43,8 @@ export function ReceiptArchiveSheet({ visible, person, palette, onClose }: { vis
     try {
       const photo = await saveReceiptPhoto(person.id, uri);
       setPhotos((current) => [photo, ...current]);
-      setMessage(t("تم حفظ الإشعار محلياً."));
+      const uploadedToDrive = onPhotoSaved ? await onPhotoSaved(photo) : false;
+      setMessage(t(uploadedToDrive ? "تم حفظ الإشعار محلياً وعلى Google Drive." : "تم حفظ الإشعار محلياً."));
       setMessageIsError(false);
     } catch {
       setMessage(t("تعذر حفظ الصورة في ذاكرة الهاتف."));
@@ -86,7 +87,7 @@ export function ReceiptArchiveSheet({ visible, person, palette, onClose }: { vis
             <View style={{ flex: 1 }}><Text style={[styles.title, { color: palette.text }]}>{t("أرشيف إشعارات التحويل")}</Text><Text style={[styles.subtitle, { color: palette.muted }]}>{person?.name}</Text></View>
             <Pressable onPress={close} accessibilityLabel={t("إغلاق")} style={[styles.close, { backgroundColor: palette.card }]}><Ionicons name="close" size={20} color={palette.text} /></Pressable>
           </View>
-          <Text style={[styles.notice, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("أرشيف الإشعارات صور محلية فقط؛ لا تُرفع أو تدخل في النسخة الاحتياطية.")}</Text>
+          <Text style={[styles.notice, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("تبقى الصور على هذا الجهاز افتراضياً، وقد تُرفع اختيارياً إلى Google Drive إذا كان مربوطاً.")}</Text>
           {Platform.OS === "web" ? <Text style={[styles.empty, { color: palette.muted }]}>{t("حفظ الصور المحلية متاح في تطبيق الهاتف فقط.")}</Text> : <>
             <Pressable disabled={busy} onPress={() => setCameraVisible(true)} style={[styles.capture, { backgroundColor: palette.green, opacity: busy ? 0.55 : 1, flexDirection: isRTL ? "row-reverse" : "row" }]}><Ionicons name="camera-outline" size={19} color="#fff" /><Text style={styles.captureText}>{busy ? t("جارٍ حفظ الصورة…") : t("التقاط وحفظ الصورة")}</Text></Pressable>
             <View style={styles.grid}>

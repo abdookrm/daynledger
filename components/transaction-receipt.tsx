@@ -7,7 +7,6 @@ import { CameraCaptureSheet } from "@/components/camera-capture";
 import { useLocale } from "@/lib/i18n";
 import { amountCandidateFromOcr, findDuplicateTransaction, validateReceiptFields } from "@/lib/transaction-receipts";
 import { recognizeReceiptLines } from "@/lib/receipt-ocr";
-import type { CloudSyncStatus } from "@/hooks/use-ledger-sync";
 import type { EntryKind, LedgerEntry, Person } from "@/lib/ledger";
 import { Text, TextInput, View } from "@/components/locale-native";
 
@@ -19,14 +18,12 @@ type Props = {
   people: Person[];
   initialImageUri?: string;
   entries: LedgerEntry[];
-  cloudStatus: CloudSyncStatus;
-  signedIn: boolean;
   palette: Palette;
   onClose: () => void;
   onSubmit: (personId: string, kind: EntryKind, amount: number, note: string, transactionNumber: string, imageUri: string) => Promise<void>;
 };
 
-export function TransactionReceiptSheet({ visible, person, people, initialImageUri, entries, cloudStatus, signedIn, palette, onClose, onSubmit }: Props) {
+export function TransactionReceiptSheet({ visible, person, people, initialImageUri, entries, palette, onClose, onSubmit }: Props) {
   const { t, isRTL } = useLocale();
   const [personId, setPersonId] = useState(person?.id ?? "");
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
@@ -92,16 +89,15 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (code === "duplicate-transaction") setMessage(t("تم اكتشاف تكرار رقم العملية {number}. لم تُضف الحركة.", { number: validated.transactionNumber }));
-      else if (code === "cloud-not-synced") setMessage(t("لا يمكن التحقق من التكرار أثناء الاتصال بالسحابة."));
-      else setMessage(t("تعذر حفظ الحركة. تحقق من اتصالك ثم حاول مجدداً."));
+      else setMessage(t("تعذر حفظ الحركة على هذا الجهاز. حاول مجدداً."));
       setMessageIsError(true);
     } finally {
       setSaving(false);
     }
   };
 
-  const fieldStatus = signedIn && cloudStatus === "synced" ? t("تحقق سحابي مؤكد") : t("فحص محلي فقط");
-  const fieldStatusColor = signedIn && cloudStatus === "synced" ? palette.green : palette.muted;
+  const fieldStatus = t("فحص محلي فقط");
+  const fieldStatusColor = palette.muted;
   const selectedPerson = people.find((item) => item.id === personId);
   const valid = validateReceiptFields(transactionNumber, amount).ok && !!personId;
 
@@ -117,7 +113,7 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
               <View style={[styles.info, { backgroundColor: palette.card, borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}><Ionicons name="shield-checkmark-outline" size={18} color={fieldStatusColor} /><Text style={{ color: fieldStatusColor, fontWeight: "700", flex: 1, textAlign: isRTL ? "right" : "left" }}>{fieldStatus}</Text></View>
-              {(!signedIn || cloudStatus !== "synced") ? <Text style={[styles.warning, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("لا يمكن التحقق السحابي الآن؛ سيُفحص رقم العملية محلياً على هذا الجهاز فقط.")}</Text> : null}
+              <Text style={[styles.warning, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("يُفحص تكرار رقم العملية ضمن سجل هذا الجهاز فقط؛ لا يوجد تحقق بين الأجهزة.")}</Text>
               <Text style={[styles.help, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("تُقرأ الصورة على الهاتف فقط. اختر السطر الذي يمثل رقم العملية والسطر الذي يمثل المبلغ، ثم راجع القيم قبل الحفظ.")}</Text>
               {imageUri ? <View style={[styles.preview, { borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}><Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" /><View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: isRTL ? "right" : "left" }}>{reading ? t("قراءة النص محلياً…") : t("الصورة جاهزة للمراجعة")}</Text><Text style={{ color: palette.muted, fontSize: 11, marginTop: 5, textAlign: isRTL ? "right" : "left" }}>{t("هذه الصورة لم تُرفع؛ تتم قراءة النص على الهاتف.")}</Text></View></View> : null}
               <View style={{flexDirection:"row-reverse",gap:8,marginTop:8}}><Pressable onPress={() => setCameraVisible(true)} style={[styles.cameraButton,{flex:1,backgroundColor:palette.card,borderColor:palette.border,flexDirection:"row-reverse"}]}><Ionicons name="camera-outline" size={20} color={palette.green}/><Text style={{color:palette.green,fontWeight:"800"}}>تصوير</Text></Pressable><Pressable onPress={()=>{void chooseImage()}} style={[styles.cameraButton,{flex:1,backgroundColor:palette.card,borderColor:palette.border,flexDirection:"row-reverse"}]}><Ionicons name="folder-open-outline" size={20} color={palette.green}/><Text style={{color:palette.green,fontWeight:"800"}}>اختيار صورة</Text></Pressable></View>

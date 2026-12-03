@@ -35,6 +35,21 @@ export async function readGuestLedgerSnapshot(): Promise<LocalLedgerSnapshot | n
   return parseLocalSnapshot(raw);
 }
 
+async function readLatestPreviousUserSnapshot(): Promise<LocalLedgerSnapshot | null> {
+  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(USER_STORAGE_PREFIX));
+  const snapshots = await Promise.all(keys.map(async (key) => {
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return null;
+    try {
+      return parseLocalSnapshot(raw);
+    } catch {
+      return null;
+    }
+  }));
+  return snapshots.filter((snapshot): snapshot is LocalLedgerSnapshot => snapshot !== null)
+    .sort((left, right) => right.updatedAt - left.updatedAt)[0] ?? null;
+}
+
 export function useLedger(userId: string | null = null) {
   const storageKey = storageKeyFor(userId);
   const [data, setData] = useState<LedgerData>(EMPTY_LEDGER);
@@ -42,6 +57,7 @@ export function useLedger(userId: string | null = null) {
   const [storageStatus, setStorageStatus] = useState<LedgerStorageStatus>("loading");
   const [canPersist, setCanPersist] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(0);
+  const [legacyLocalSnapshotAvailable, setLegacyLocalSnapshotAvailable] = useState(false);
   const revisionClock = useRef(0);
   const loadedKey = useRef<string | null>(null);
   const writeQueue = useRef(Promise.resolve());
@@ -60,10 +76,16 @@ export function useLedger(userId: string | null = null) {
     setCanPersist(false);
     setData(EMPTY_LEDGER);
     setUpdatedAt(0);
+    setLegacyLocalSnapshotAvailable(false);
     revisionClock.current = 0;
     setStorageStatus("loading");
     AsyncStorage.getItem(storageKey)
-      .then((raw) => {
+      .then(async (raw) => {
+        if (!active) return;
+        if (userId === null) {
+          const keys = await AsyncStorage.getAllKeys().catch(() => [] as string[]);
+          if (active) setLegacyLocalSnapshotAvailable(keys.some((key) => key.startsWith(USER_STORAGE_PREFIX)));
+        }
         if (!active) return;
         const snapshot = raw ? parseLocalSnapshot(raw) : { data: EMPTY_LEDGER, updatedAt: 0 };
         setData(snapshot.data);
@@ -80,7 +102,7 @@ export function useLedger(userId: string | null = null) {
         if (active) setReadyState(true);
       });
     return () => { active = false; };
-  }, [storageKey]);
+  }, [storageKey, userId]);
 
   useEffect(() => {
     if (!ready || !canPersist) return;
@@ -153,6 +175,17 @@ export function useLedger(userId: string | null = null) {
     setData(nextData);
   }, [nextRevision]);
 
+  const importPreviousLocalSnapshot = useCallback(async () => {
+    const snapshot = await readLatestPreviousUserSnapshot();
+    if (!snapshot) {
+      setLegacyLocalSnapshotAvailable(false);
+      return false;
+    }
+    replaceLedger(snapshot.data, snapshot.updatedAt || undefined);
+    setLegacyLocalSnapshotAvailable(false);
+    return true;
+  }, [replaceLedger]);
+
   const balances = useMemo(() => {
     const result = new Map<string, number>();
     data.people.forEach((person) => result.set(person.id, getPersonBalance(person.id, data.entries)));
@@ -170,5 +203,5 @@ export function useLedger(userId: string | null = null) {
     return { receivable, payable, net: receivable - payable };
   }, [data.people, balances]);
 
-  return { ...data, ready, storageKey, updatedAt, storageStatus, balances, totals, addPerson, addEntry, updatePersonName, updateEntry, deleteEntry, deletePerson, replaceLedger };
+  return { ...data, ready, storageKey, updatedAt, storageStatus, legacyLocalSnapshotAvailable, importPreviousLocalSnapshot, balances, totals, addPerson, addEntry, updatePersonName, updateEntry, deleteEntry, deletePerson, replaceLedger };
 }

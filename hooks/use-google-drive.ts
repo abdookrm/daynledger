@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { useAuthRequest, ResponseType, exchangeCodeAsync, refreshAsync, makeRedirectUri } from "expo-auth-session";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
-import { googleOAuthClientIds } from "@/lib/firebase";
+import { googleDriveOAuthClientIds } from "@/lib/google-drive-oauth-config";
 import { prepareDriveWorkspace, reconcileDriveLedger, uploadReceiptPhoto, listDriveReceiptPhotos, restoreDriveReceiptPhoto, deleteDriveFile, type DriveWorkspace } from "@/lib/google-drive";
 import { listReceiptPhotos, restoreReceiptPhoto, type ReceiptPhoto } from "@/lib/receipt-archive";
 import type { LedgerData } from "@/lib/ledger";
@@ -24,7 +24,7 @@ function errorMessage(error: unknown) {
   return "تعذرت مزامنة Google Drive الآن؛ بقيت البيانات محفوظة على الهاتف.";
 }
 export function useGoogleDrive(ledger: LedgerView) {
-  const clientId = Platform.OS === "ios" ? googleOAuthClientIds.ios : Platform.OS === "android" ? googleOAuthClientIds.android : "";
+  const clientId = Platform.OS === "ios" ? googleDriveOAuthClientIds.ios : Platform.OS === "android" ? googleDriveOAuthClientIds.android : "";
   const scheme = clientId ? reverseClientId(clientId) : "com.googleusercontent.apps.daynledger-placeholder";
   const redirectUri = makeRedirectUri({ native: `${scheme}:/oauth2redirect` });
   const [request, , promptAsync] = useAuthRequest({

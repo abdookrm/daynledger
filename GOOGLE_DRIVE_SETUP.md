@@ -1,6 +1,6 @@
 # إعداد Google Drive لتطبيق سجل الديون
 
-هذا الإعداد اختياري ومنفصل عن تسجيل Google إلى Firebase. يربط مجلدات وملفات التطبيق بحساب Drive، ويستخدم نطاق `https://www.googleapis.com/auth/drive.file` فقط. لا يطلب التطبيق صلاحية قراءة كامل Drive، ولا يرفع صور الإشعارات إلى Firestore. يعمل ربط Drive داخل تطبيق iOS أو Android بعد بناء أصلي؛ معاينة Expo Web لا تنفذ OAuth Drive.
+هذا الإعداد اختياري، وهو تفويض Google الوحيد الظاهر في النسخة الحالية للتطبيق. يستخدم OAuth وPKCE خاصين بـDrive ونطاق `https://www.googleapis.com/auth/drive.file`، ولا يعتمد على Firebase Auth أو Firestore. لا يطلب التطبيق كلمة مرور Google، ولا يضمّن بريد المطوّر أو بيانات دخوله في الشيفرة؛ معرّفات OAuth العامة خاصة بتطبيقك وليست أسراراً. لا يطلب Drive صلاحية قراءة كامل Drive، ولا تُرفع صور الإشعارات إلا بعد حفظها محلياً وبموافقة المستخدم عبر ربط Drive. يعمل ربط Drive داخل تطبيق iOS أو Android بعد بناء أصلي؛ معاينة Expo Web لا تنفذ OAuth Drive.
 
 ## Google Cloud Console
 

@@ -1,20 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Device from "expo-device";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet } from "react-native";
+import { Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AddEntrySheet, AddPersonSheet, CalculatorSheet, PersonHistorySheet, SettingsSheet, SyncInfoSheet, confirmDelete } from "@/components/ledger-modals";
+import { AddEntrySheet, AddPersonSheet, CalculatorSheet, LocalStorageInfoSheet, PersonHistorySheet, SettingsSheet, confirmDelete } from "@/components/ledger-modals";
 import { BackupSheet, EditEntrySheet, EditPersonSheet, confirmBackupImport, confirmDeletePerson, confirmSettlement, showNotice } from "@/components/ledger-management";
 import { TransactionReceiptSheet } from "@/components/transaction-receipt";
 import { ReceiptArchiveSheet } from "@/components/receipt-archive";
-import { useLedger } from "@/hooks/use-ledger";
-import { useGoogleAuth } from "@/hooks/use-google-auth";
-import { useLedgerSync } from "@/hooks/use-ledger-sync";
+import { useLedgerApp } from "@/hooks/use-ledger-app";
+import { useWeeklyBackup } from "@/hooks/use-weekly-backup";
 import { exportLedgerBackup, pickLedgerBackup } from "@/lib/ledger-backup";
-import { firebaseAuth, firebaseInitializationError, googleOAuthConfigured } from "@/lib/firebase";
+import { exportFullBackup, restoreFullBackup } from "@/lib/full-backup";
 import { formatAmount, settlementMovementForBalance, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
 import { findDuplicateTransaction } from "@/lib/transaction-receipts";
 import { deleteReceiptArchive } from "@/lib/receipt-archive";
@@ -35,9 +33,8 @@ export default function HomeScreen() {
   const { colorScheme, setColorScheme } = useThemeContext();
   const dark = colorScheme === "dark";
   const palette = dark ? THEMES.dark : THEMES.light;
-  const googleAuth = useGoogleAuth();
-  const ledger = useLedger(googleAuth.user?.uid ?? null);
-  const cloud = useLedgerSync(googleAuth.user, ledger);
+  const { ledger, drive, deviceModel } = useLedgerApp();
+  const weeklyBackup = useWeeklyBackup(drive.connected);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [addPersonVisible, setAddPersonVisible] = useState(false);
@@ -47,7 +44,7 @@ export default function HomeScreen() {
   const [calculatorSession, setCalculatorSession] = useState(0);
   const [calculatorFromEntry, setCalculatorFromEntry] = useState(false);
   const [calculatorResult, setCalculatorResult] = useState<number | undefined>();
-  const [syncVisible, setSyncVisible] = useState(false);
+  const [storageInfoVisible, setStorageInfoVisible] = useState(false);
   const [backupVisible, setBackupVisible] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -71,10 +68,9 @@ export default function HomeScreen() {
   const gross = ledger.totals.receivable + ledger.totals.payable;
   const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;
   const amount = (value: number) => formatAmount(value, language);
-  const deviceModel = Device.modelName || Device.deviceName || (Platform.OS === "web" ? t("متصفح الويب") : Device.osName || t("جهاز غير معروف"));
   const today = new Intl.DateTimeFormat(language === "ar" ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  const statusText = ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : cloud.status === "synced" ? "متصل بالسحابة" : cloud.status === "syncing" ? "جارٍ المزامنة" : cloud.status === "offline" ? "دون اتصال" : cloud.status === "error" && googleAuth.user ? "مشكلة مزامنة" : "محفوظ محلياً";
-  const statusColor = ledger.storageStatus === "error" || (cloud.status === "error" && googleAuth.user) ? palette.red : cloud.status === "synced" ? palette.green : palette.muted;
+  const statusText = ledger.legacyLocalSnapshotAvailable && !ledger.people.length ? "عُثر على نسخة محلية سابقة" : ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : "محفوظ محلياً";
+  const statusColor = ledger.storageStatus === "error" ? palette.red : palette.green;
 
   const addPerson = (name: string, direction: DebtDirection) => ledger.addPerson(name, direction);
   const addEntry = (kind: EntryKind, amount: number, note: string) => {
@@ -84,11 +80,7 @@ export default function HomeScreen() {
     const selectedPerson = ledger.people.find((item) => item.id === personId);
     if (!selectedPerson) return;
     if (findDuplicateTransaction(ledger.entries, transactionNumber)) throw new Error("duplicate-transaction");
-    if (googleAuth.user && cloud.status === "synced") {
-      await cloud.addReceiptEntry({ personId: selectedPerson.id, kind, amount: value, note, deviceModel, transactionNumber });
-    } else {
-      ledger.addEntry(selectedPerson.id, kind, value, note, deviceModel, transactionNumber);
-    }
+    ledger.addEntry(selectedPerson.id, kind, value, note, deviceModel, transactionNumber);
   };
   const openCalculator = (fromEntry: boolean) => {
     setCalculatorSession((current) => current + 1);
@@ -127,9 +119,34 @@ export default function HomeScreen() {
       setBackupBusy(false);
     }
   };
+  const exportFullZip = async () => {
+    setBackupBusy(true);
+    try { const fileName = await exportFullBackup({ people: ledger.people, entries: ledger.entries }); showNotice("تم التصدير", `تم تجهيز النسخة الكاملة: ${fileName}`, language); }
+    catch (error) { showNotice("تعذر التصدير", error instanceof Error ? error.message : "تعذر إنشاء ملف النسخة.", language); }
+    finally { setBackupBusy(false); }
+  };
+  const restoreFullZip = async () => {
+    setBackupBusy(true);
+    try { const result = await restoreFullBackup((data, settings) => { ledger.replaceLedger(data); if (settings["daynledger.language.v1"] === "ar" || settings["daynledger.language.v1"] === "en") setLanguage(settings["daynledger.language.v1"]); if (settings["daynledger.theme"] === "light" || settings["daynledger.theme"] === "dark") setColorScheme(settings["daynledger.theme"]); }); showNotice("اكتملت الاستعادة", `تمت استعادة ${result.people} شخصاً و${result.entries} حركة و${result.photos} صورة.`, language); }
+    catch (error) { if (!(error instanceof Error && error.message === "لم يتم اختيار ملف.")) showNotice("تعذرت الاستعادة", error instanceof Error ? error.message : "تعذر قراءة ملف النسخة.", language); }
+    finally { setBackupBusy(false); }
+  };
+  const createWeeklyZip = async () => {
+    try {
+      const result = await weeklyBackup.createNow();
+      const message = result.state === "synced" ? "أُنشئت النسخة وحُفظت على الهاتف ورُفعت إلى Drive." : result.state === "error" ? "أُنشئت النسخة محلياً؛ تعذر رفعها إلى Drive وسيعاد المحاولة لاحقاً." : "أُنشئت النسخة وحُفظت على الهاتف. اربط Drive لرفع نسخة سحابية.";
+      showNotice("اكتمل النسخ الأسبوعي", message, language);
+    } catch (error) {
+      showNotice("تعذر إنشاء النسخة الأسبوعية", error instanceof Error ? error.message : "تعذر إنشاء النسخة.", language);
+    }
+  };
+  const shareWeeklyZip = async () => {
+    try { await weeklyBackup.shareLatest(); }
+    catch (error) { showNotice("تعذرت مشاركة النسخة", error instanceof Error ? error.message : "تعذرت مشاركة الملف.", language); }
+  };
 
-  if (!googleAuth.ready || !ledger.ready || !cloud.ready) {
-    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><View style={styles.loading}><ActivityIndicator color={palette.green} /><Text style={{ color: palette.muted, marginTop: 12 }}>جارٍ التحقق من الحساب واستعادة السجل…</Text></View></SafeAreaView>;
+  if (!ledger.ready) {
+    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><View style={styles.loading}><Text style={{ color: palette.muted, marginTop: 12 }}>{t("جارٍ استعادة السجل من ذاكرة هذا الجهاز…")}</Text></View></SafeAreaView>;
   }
 
   return (
@@ -142,7 +159,7 @@ export default function HomeScreen() {
             <View><Text style={[styles.brandName, { color: palette.text }]}>سجل الديون</Text><Text style={[styles.brandSub, { color: palette.muted }]}>دفتر حساباتك اليومي</Text></View>
           </View>
           <View style={styles.topActions}>
-            <Pressable onPress={() => setSyncVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("حالة الحفظ والمزامنة")}><Ionicons name="cloud-offline-outline" size={19} color={palette.muted} /></Pressable>
+            <Pressable onPress={() => setStorageInfoVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("حالة الحفظ المحلي")}><Ionicons name="phone-portrait-outline" size={19} color={palette.muted} /></Pressable>
             <Pressable onPress={() => openCalculator(false)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("الآلة الحاسبة")}><Ionicons name="calculator-outline" size={19} color={palette.green} /></Pressable>
             <Pressable onPress={changeTheme} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("تغيير المظهر")}><Ionicons name={dark ? "sunny-outline" : "moon-outline"} size={19} color={palette.text} /></Pressable>
             <Pressable onPress={() => setSettingsVisible(true)} style={[styles.iconButton, { backgroundColor: palette.card, borderColor: palette.border }]} accessibilityLabel={t("الإعدادات")}><Ionicons name="settings-outline" size={19} color={palette.text} /></Pressable>
@@ -213,10 +230,10 @@ export default function HomeScreen() {
       <EditPersonSheet key={editingPerson?.id ?? "no-person"} visible={!!editingPerson} person={editingPerson} onClose={() => setEditingPerson(null)} onSubmit={(name) => { if (editingPerson) ledger.updatePersonName(editingPerson.id, name); }} palette={palette} />
       <EditEntrySheet key={editingEntry?.id ?? "no-entry"} visible={!!editingEntry} entry={editingEntry} onClose={() => setEditingEntry(null)} onSubmit={(amount, note) => { if (editingEntry) ledger.updateEntry(editingEntry.id, amount, note, deviceModel); }} palette={palette} />
       <BackupSheet visible={backupVisible} onClose={() => setBackupVisible(false)} onExport={exportBackup} onImport={importBackup} busy={backupBusy} palette={palette} />
-      <SettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} language={language} onSelectLanguage={setLanguage} palette={palette} />
-      <SyncInfoSheet visible={syncVisible} onClose={() => setSyncVisible(false)} storageStatus={ledger.storageStatus} cloudStatus={cloud.status} cloudError={cloud.error} authReady={googleAuth.ready} firebaseConfigured={Boolean(firebaseAuth)} googleConfigured={googleOAuthConfigured} userEmail={googleAuth.user?.email ?? null} userDisplayName={googleAuth.user?.displayName ?? null} busy={googleAuth.busy} requestReady={googleAuth.requestReady} authError={googleAuth.error ?? firebaseInitializationError} onSignIn={() => { void googleAuth.signIn(); }} onSignOut={() => { void googleAuth.signOut(); }} palette={palette} />
-      {receiptPerson ? <TransactionReceiptSheet key={receiptPerson?.id ?? "new-receipt"} visible={Boolean(receiptPerson)} person={receiptPerson} people={ledger.people} initialImageUri={receiptImageUri || undefined} entries={ledger.entries} cloudStatus={cloud.status} signedIn={cloud.signedIn} palette={palette} onClose={() => {setReceiptPerson(null);setReceiptImageUri("")}} onSubmit={addReceiptEntry} /> : null}
-      <ReceiptArchiveSheet visible={!!archivePerson} person={archivePerson} palette={palette} onClose={() => setArchivePerson(null)} />
+      <SettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} language={language} onSelectLanguage={setLanguage} palette={palette} backup={{ busy: backupBusy, onExport: () => { void exportFullZip(); }, onImport: () => { void restoreFullZip(); }, weekly: { busy: weeklyBackup.busy, state: weeklyBackup.state.state, lastLocalAt: weeklyBackup.state.lastLocalAt, onCreate: () => { void createWeeklyZip(); }, onShare: () => { void shareWeeklyZip(); } } }} drive={{ state: drive.state, message: drive.message, accountEmail: drive.accountEmail, available: drive.available, requestReady: drive.requestReady, busy: drive.state === "syncing", onConnect: () => { void drive.connect(); }, onDisconnect: () => { void drive.disconnect(); }, onSync: () => { void drive.forceSync(); }, onRestorePhotos: () => { void drive.restorePhotos().catch(() => showNotice("تعذر استعادة الصور", "تعذر استعادة صور الإشعارات من Google Drive.", language)); } }} />
+      <LocalStorageInfoSheet visible={storageInfoVisible} onClose={() => setStorageInfoVisible(false)} storageStatus={ledger.storageStatus} legacyLocalSnapshotAvailable={ledger.legacyLocalSnapshotAvailable} onImportPreviousSnapshot={() => { void ledger.importPreviousLocalSnapshot(); }} palette={palette} />
+      {receiptPerson ? <TransactionReceiptSheet key={receiptPerson?.id ?? "new-receipt"} visible={Boolean(receiptPerson)} person={receiptPerson} people={ledger.people} initialImageUri={receiptImageUri || undefined} entries={ledger.entries} palette={palette} onClose={() => {setReceiptPerson(null);setReceiptImageUri("")}} onSubmit={addReceiptEntry} /> : null}
+      <ReceiptArchiveSheet visible={!!archivePerson} person={archivePerson} palette={palette} onClose={() => setArchivePerson(null)} onPhotoSaved={drive.uploadPhoto} />
     </SafeAreaView>
   );
 }
