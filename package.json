@@ -59,7 +59,7 @@
     "expo-system-ui": "~57.0.4",
     "expo-task-manager": "~57.0.24",
     "expo-video": "~57.0.5",
-    "expo-web-browser": "~57.0.3",
+    "expo-web-browser": "~58.1.0",
     "express": "^4.22.1",
     "fflate": "^0.8.3",
     "firebase": "^13.3.0",
