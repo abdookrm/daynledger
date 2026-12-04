@@ -57,14 +57,30 @@ jobs:
           pnpm lint
 
       - name: Build production APK with EAS
-        run: pnpm dlx eas-cli@latest build --platform android --profile production --non-interactive --wait
+        id: eas-build
+        run: |
+          set -euo pipefail
+          pnpm dlx eas-cli@latest build --platform android --profile production --non-interactive --wait 2>&1 | tee eas-build.log
+          artifact_url="$(grep -Eo 'https://expo\.dev/artifacts/eas/[^[:space:]]+\.apk' eas-build.log | tail -n 1)"
+          if [ -z "$artifact_url" ]; then
+            echo "EAS finished without printing an APK artifact URL."
+            exit 1
+          fi
+          echo "artifact_url=$artifact_url" >> "$GITHUB_OUTPUT"
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
       - name: Download APK artifact
-        run: pnpm dlx eas-cli@latest build:download --platform android --latest --path ./daynledger-${{ github.event.inputs.tag_name || github.ref_name }}.apk
         env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ARTIFACT_URL: ${{ steps.eas-build.outputs.artifact_url }}
+          TAG_NAME: ${{ github.event.inputs.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          apk_path="./daynledger-${TAG_NAME}.apk"
+          curl --fail --location --retry 3 --retry-all-errors "$ARTIFACT_URL" --output "$apk_path"
+          test -s "$apk_path"
+          unzip -t "$apk_path" >/dev/null
+          echo "Downloaded and verified $apk_path"
 
       - name: Create or update GitHub Release and upload APK
         env:
