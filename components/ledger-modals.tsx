@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet } from "react-native";
+import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+import { releaseNotesAsText, type AppRelease } from "@/lib/app-updates";
 import { evaluateExpression, formatAmount, formatDateTime, normalizeDigits, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
 import { Text, TextInput, View } from "@/components/locale-native";
 import { translateText, useLocale, type Language } from "@/lib/i18n";
@@ -168,7 +169,8 @@ export function LocalStorageInfoSheet({ visible, onClose, storageStatus, legacyL
 
 type DriveSettings = { state: string; message: string; accountEmail: string; available: boolean; requestReady: boolean; busy?: boolean; onConnect: () => void; onDisconnect: () => void; onSync: () => void; onRestorePhotos: () => void };
 type BackupSettings = { busy: boolean; onExport: () => void; onImport: () => void; weekly?: { busy: boolean; state: "never" | "local" | "synced" | "error"; lastLocalAt: number | null; onCreate: () => void; onShare: () => void } };
-export function SettingsSheet({ visible, onClose, language, onSelectLanguage, palette, backup, drive }: { visible: boolean; onClose: () => void; language: Language; onSelectLanguage: (language: Language) => void; palette: Palette; backup?: BackupSettings; drive?: DriveSettings }) {
+type UpdateSettings = { version: string; checkState: "idle" | "checking" | "up-to-date" | "available" | "error"; infoState: "idle" | "loading" | "loaded" | "unavailable" | "error"; onCheck: () => void; onShowCurrentVersion: () => void };
+export function SettingsSheet({ visible, onClose, language, onSelectLanguage, palette, backup, drive, updates }: { visible: boolean; onClose: () => void; language: Language; onSelectLanguage: (language: Language) => void; palette: Palette; backup?: BackupSettings; drive?: DriveSettings; updates?: UpdateSettings }) {
   const { t, isRTL } = useLocale();
   const confirmRestore = () => {
     const title = t("استعادة نسخة ZIP؟");
@@ -183,6 +185,14 @@ export function SettingsSheet({ visible, onClose, language, onSelectLanguage, pa
     <View style={[styles.languageChoices, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
       {options.map((option) => <Pressable key={option.id} onPress={() => { onSelectLanguage(option.id); onClose(); }} style={[styles.languageChoice, { backgroundColor: language === option.id ? palette.paleGreen : palette.card, borderColor: language === option.id ? palette.green : palette.border }]}><Text style={{ color: language === option.id ? palette.green : palette.text, fontWeight: "800" }}>{t(option.label)}</Text>{language === option.id ? <Ionicons name="checkmark-circle" size={17} color={palette.green} /> : null}</Pressable>)}
     </View>
+    {updates ? <View style={[styles.requirementBox, { backgroundColor: palette.card, borderColor: palette.border, marginTop: 20 }]}>
+      <Text style={{ color: palette.text, textAlign: isRTL ? "right" : "left", fontWeight: "800" }}>{t("تحديثات التطبيق")}</Text>
+      <Text style={{ color: palette.muted, fontSize: 12, lineHeight: 18, textAlign: isRTL ? "right" : "left", marginTop: 5 }}>{t("يُفحص التحديث عند فتح التطبيق؛ سيظهر هذا التنبيه مرة واحدة لكل إصدار جديد.")}</Text>
+      <ActionButton title={updates.checkState === "checking" ? t("جارٍ التحقق من GitHub…") : t("تحقق من وجود تحديث")} onPress={updates.onCheck} palette={palette} disabled={updates.checkState === "checking"} />
+      {updates.checkState !== "idle" && updates.checkState !== "checking" ? <Text accessibilityLiveRegion="polite" style={{ color: updates.checkState === "error" ? palette.red : palette.green, fontSize: 12, lineHeight: 18, textAlign: isRTL ? "right" : "left", marginTop: 8 }}>{t(updates.checkState === "up-to-date" ? "هذا أحدث إصدار متاح." : updates.checkState === "available" ? "يتوفر إصدار أحدث على GitHub." : "تعذر التحقق من التحديثات. تحقق من اتصال الإنترنت وحاول مجدداً.")}</Text> : null}
+      <ActionButton title={updates.infoState === "loading" ? t("جارٍ تحميل معلومات الإصدار…") : t("معلومات الإصدار الحالي (الإصدار {version})", { version: updates.version })} onPress={updates.onShowCurrentVersion} palette={palette} secondary disabled={updates.infoState === "loading"} />
+      {updates.infoState === "unavailable" || updates.infoState === "error" ? <Text style={{ color: updates.infoState === "error" ? palette.red : palette.muted, fontSize: 11, lineHeight: 17, textAlign: isRTL ? "right" : "left", marginTop: 6 }}>{t("ملاحظات الإصدار غير متاحة حالياً.")}</Text> : null}
+    </View> : null}
     {backup ? <>
       <Text style={[styles.fieldLabel, { color: palette.muted, textAlign: isRTL ? "right" : "left", marginTop: 20 }]}>{t("نسخ البيانات واستعادتها")}</Text>
       <Text style={{ color: palette.muted, fontSize: 12, lineHeight: 18, textAlign: isRTL ? "right" : "left" }}>{t("ينشئ ZIP يحتوي دفتر الحسابات وصور الإشعارات المحلية وإعدادات اللغة والمظهر، باسم يتضمن تاريخ ووقت النسخ. خزّنه في أي سحابة تختارها.")}</Text>
@@ -211,6 +221,26 @@ export function SettingsSheet({ visible, onClose, language, onSelectLanguage, pa
       </> : <ActionButton title={drive.state === "connecting" ? t("جارٍ الربط…") : t("ربط Google Drive")} onPress={drive.onConnect} palette={palette} disabled={!drive.requestReady || drive.state === "connecting"} />}
       <Text style={{ color: palette.muted, fontSize: 10, lineHeight: 17, textAlign: isRTL ? "right" : "left", marginTop: 8 }}>{t("يتطلب إعداد OAuth الأصلي في Google Cloud؛ راجع GOOGLE_DRIVE_SETUP.md. لا يستخدم Drive كلمة مرورك ولا يعتمد على Firebase أو Firestore.")}</Text>
     </> : null}
+  </Sheet>;
+}
+
+export function ReleaseInfoSheet({ visible, onClose, release, palette, currentVersion }: { visible: boolean; onClose: () => void; release: AppRelease | null; palette: Palette; currentVersion: string }) {
+  const { t, language, isRTL } = useLocale();
+  if (!release) return null;
+  const version = release.tagName.startsWith("v") ? release.tagName : `v${release.tagName}`;
+  const notes = releaseNotesAsText(release.body) || t("لم تُنشر ملاحظات لهذا الإصدار.");
+  const publishedDate = release.publishedAt
+    ? new Date(release.publishedAt).toLocaleDateString(language === "ar" ? "ar-EG" : "en-US", { year: "numeric", month: "long", day: "numeric" })
+    : null;
+  const isCurrentVersion = version.replace(/^v/, "") === currentVersion.replace(/^v/, "");
+  const openRelease = () => { void Linking.openURL(release.htmlUrl).catch(() => undefined); };
+  return <Sheet visible={visible} onClose={onClose} title={isCurrentVersion ? t("معلومات الإصدار الحالي (الإصدار {version})", { version }) : t("الإصدار {version} متاح الآن", { version })} palette={palette}>
+    <Text style={{ color: palette.text, fontSize: 16, fontWeight: "800", textAlign: isRTL ? "right" : "left" }}>{release.name}</Text>
+    {publishedDate ? <Text style={{ color: palette.muted, fontSize: 11, marginTop: 5, textAlign: isRTL ? "right" : "left" }}>{t("نُشر في {date}", { date: publishedDate })}</Text> : null}
+    <ScrollView style={{ maxHeight: 330, marginTop: 14 }} showsVerticalScrollIndicator>
+      <Text selectable style={{ color: palette.text, fontSize: 13, lineHeight: 21, textAlign: isRTL ? "right" : "left" }}>{notes}</Text>
+    </ScrollView>
+    <ActionButton title={t("عرض الإصدار وتنزيل APK من GitHub")} onPress={openRelease} palette={palette} />
   </Sheet>;
 }
 

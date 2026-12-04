@@ -1,16 +1,19 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
+import Constants from "expo-constants";
 import { useEffect, useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import { Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AddEntrySheet, AddPersonSheet, CalculatorSheet, LocalStorageInfoSheet, PersonHistorySheet, SettingsSheet, confirmDelete } from "@/components/ledger-modals";
+import { AddEntrySheet, AddPersonSheet, CalculatorSheet, LocalStorageInfoSheet, PersonHistorySheet, ReleaseInfoSheet, SettingsSheet, confirmDelete } from "@/components/ledger-modals";
 import { BackupSheet, EditEntrySheet, EditPersonSheet, confirmBackupImport, confirmDeletePerson, confirmSettlement, showNotice } from "@/components/ledger-management";
 import { TransactionReceiptSheet } from "@/components/transaction-receipt";
 import { ReceiptArchiveSheet } from "@/components/receipt-archive";
 import { useLedgerApp } from "@/hooks/use-ledger-app";
 import { useWeeklyBackup } from "@/hooks/use-weekly-backup";
+import { useAppUpdates } from "@/hooks/use-app-updates";
+import type { AppRelease } from "@/lib/app-updates";
 import { exportLedgerBackup, pickLedgerBackup } from "@/lib/ledger-backup";
 import { exportFullBackup, restoreFullBackup } from "@/lib/full-backup";
 import { formatAmount, settlementMovementForBalance, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
@@ -35,6 +38,8 @@ export default function HomeScreen() {
   const palette = dark ? THEMES.dark : THEMES.light;
   const { ledger, drive, deviceModel } = useLedgerApp();
   const weeklyBackup = useWeeklyBackup(drive.connected);
+  const appVersion = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? "1.1.0";
+  const appUpdates = useAppUpdates(appVersion, ledger.ready);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [addPersonVisible, setAddPersonVisible] = useState(false);
@@ -48,6 +53,7 @@ export default function HomeScreen() {
   const [backupVisible, setBackupVisible] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [releaseDialog, setReleaseDialog] = useState<AppRelease | null>(null);
   const [receiptPerson, setReceiptPerson] = useState<Person | null>(null);
   const [receiptImageUri, setReceiptImageUri] = useState("");
   const [archivePerson, setArchivePerson] = useState<Person | null>(null);
@@ -59,6 +65,11 @@ export default function HomeScreen() {
       if (value === "light" || value === "dark") setColorScheme(value);
     }).catch(() => undefined);
   }, [setColorScheme]);
+
+  const showCurrentVersionInfo = async () => {
+    const release = await appUpdates.showCurrentVersionInfo();
+    if (release) setReleaseDialog(release);
+  };
 
   const peopleWithBalance = useMemo(() => ledger.people
     .filter((person) => filter === "all" || person.direction === filter)
@@ -230,7 +241,8 @@ export default function HomeScreen() {
       <EditPersonSheet key={editingPerson?.id ?? "no-person"} visible={!!editingPerson} person={editingPerson} onClose={() => setEditingPerson(null)} onSubmit={(name) => { if (editingPerson) ledger.updatePersonName(editingPerson.id, name); }} palette={palette} />
       <EditEntrySheet key={editingEntry?.id ?? "no-entry"} visible={!!editingEntry} entry={editingEntry} onClose={() => setEditingEntry(null)} onSubmit={(amount, note) => { if (editingEntry) ledger.updateEntry(editingEntry.id, amount, note, deviceModel); }} palette={palette} />
       <BackupSheet visible={backupVisible} onClose={() => setBackupVisible(false)} onExport={exportBackup} onImport={importBackup} busy={backupBusy} palette={palette} />
-      <SettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} language={language} onSelectLanguage={setLanguage} palette={palette} backup={{ busy: backupBusy, onExport: () => { void exportFullZip(); }, onImport: () => { void restoreFullZip(); }, weekly: { busy: weeklyBackup.busy, state: weeklyBackup.state.state, lastLocalAt: weeklyBackup.state.lastLocalAt, onCreate: () => { void createWeeklyZip(); }, onShare: () => { void shareWeeklyZip(); } } }} drive={{ state: drive.state, message: drive.message, accountEmail: drive.accountEmail, available: drive.available, requestReady: drive.requestReady, busy: drive.state === "syncing", onConnect: () => { void drive.connect(); }, onDisconnect: () => { void drive.disconnect(); }, onSync: () => { void drive.forceSync(); }, onRestorePhotos: () => { void drive.restorePhotos().catch(() => showNotice("تعذر استعادة الصور", "تعذر استعادة صور الإشعارات من Google Drive.", language)); } }} />
+      <SettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} language={language} onSelectLanguage={setLanguage} palette={palette} updates={{ version: appVersion, checkState: appUpdates.checkState, infoState: appUpdates.infoState, onCheck: () => { void appUpdates.checkForUpdates(); }, onShowCurrentVersion: () => { void showCurrentVersionInfo(); } }} backup={{ busy: backupBusy, onExport: () => { void exportFullZip(); }, onImport: () => { void restoreFullZip(); }, weekly: { busy: weeklyBackup.busy, state: weeklyBackup.state.state, lastLocalAt: weeklyBackup.state.lastLocalAt, onCreate: () => { void createWeeklyZip(); }, onShare: () => { void shareWeeklyZip(); } } }} drive={{ state: drive.state, message: drive.message, accountEmail: drive.accountEmail, available: drive.available, requestReady: drive.requestReady, busy: drive.state === "syncing", onConnect: () => { void drive.connect(); }, onDisconnect: () => { void drive.disconnect(); }, onSync: () => { void drive.forceSync(); }, onRestorePhotos: () => { void drive.restorePhotos().catch(() => showNotice("تعذر استعادة الصور", "تعذر استعادة صور الإشعارات من Google Drive.", language)); } }} />
+      <ReleaseInfoSheet visible={!!releaseDialog || !!appUpdates.noticeRelease} onClose={() => { setReleaseDialog(null); appUpdates.dismissNotice(); }} release={releaseDialog ?? appUpdates.noticeRelease} palette={palette} currentVersion={appVersion} />
       <LocalStorageInfoSheet visible={storageInfoVisible} onClose={() => setStorageInfoVisible(false)} storageStatus={ledger.storageStatus} legacyLocalSnapshotAvailable={ledger.legacyLocalSnapshotAvailable} onImportPreviousSnapshot={() => { void ledger.importPreviousLocalSnapshot(); }} palette={palette} />
       {receiptPerson ? <TransactionReceiptSheet key={receiptPerson?.id ?? "new-receipt"} visible={Boolean(receiptPerson)} person={receiptPerson} people={ledger.people} initialImageUri={receiptImageUri || undefined} entries={ledger.entries} palette={palette} onClose={() => {setReceiptPerson(null);setReceiptImageUri("")}} onSubmit={addReceiptEntry} /> : null}
       <ReceiptArchiveSheet visible={!!archivePerson} person={archivePerson} palette={palette} onClose={() => setArchivePerson(null)} onPhotoSaved={drive.uploadPhoto} />

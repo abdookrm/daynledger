@@ -19,6 +19,7 @@
 - **Google Drive اختياري:** مجلد بيانات منفصل وملفات للصور وZIPات النسخ الأسبوعية، مع نسخ واستعادة عبر OAuth PKCE ونطاق `drive.file`، مستقلاً عن Firebase وعن أي تسجيل دخول للتطبيق.
 - **نسخ تلقائي أسبوعي:** ينشئ التطبيق ZIP في مساحة الهاتف ويرفعه إلى مجلد «سجل الديون - النسخ الأسبوعية» في Drive عندما يكون الربط متاحاً. يحتفظ بأحدث خمس نسخ في كل وجهة. مهام الخلفية تخضع لجدولة النظام وقد تتأخر؛ يحاول التطبيق تنفيذ النسخة المستحقة عند فتحه أيضاً.
 - **تجربة عربية:** العربية افتراضية مع خيار الإنجليزية، دعم RTL، وضع فاتح/داكن، آلة حاسبة، ومعالجة إدخال النماذج ولوحة المفاتيح.
+- **تحديثات التطبيق:** يفحص التطبيق أحدث GitHub Release عند فتحه، ويعرض تنبيهاً مرة واحدة لكل إصدار جديد. من الإعدادات يمكن إعادة الفحص يدوياً وفتح ملاحظات الإصدار الحالي أو صفحة GitHub لتنزيل APK.
 
 ## التقنية
 
@@ -105,8 +106,8 @@ pnpm exec expo prebuild --no-install
 ```text
 app/                  مسارات Expo Router، ومنها الرئيسية وتبويب الزبائن وOAuth callback
 components/           مكونات الواجهة، النوافذ، سجل الحساب، التصوير والإيصالات
-hooks/                حالة الدفتر المحلي وتكامل Drive الاختياري
-lib/                  منطق الدفتر، النسخ المحلية، OCR وإعداد OAuth المستقل لـDrive
+hooks/                حالة الدفتر المحلي وتكامل Drive وفحص الإصدارات
+lib/                  منطق الدفتر والنسخ وOCR وتكامل GitHub Releases وDrive
 assets/               الأيقونات والأصول المحلية
 firestore.rules       قواعد الوصول إلى Firestore
  tests/                اختبارات الدفتر والنسخ والمزامنة والإيصالات والقواعد
@@ -134,7 +135,7 @@ firestore.rules       قواعد الوصول إلى Firestore
 
 ## English
 
-**DaynLedger** is an Arabic-first debt and receivables ledger for individuals and small businesses. It includes a financial dashboard, a searchable customer tab, dated transaction history, local JSON backup/restore, receipt capture with on-device OCR and device-local duplicate transaction-number checks, and optional Google Drive backup for ledger data and receipt photos. The current app has no Google app sign-in or Firestore sync.
+**DaynLedger** is an Arabic-first debt and receivables ledger for individuals and small businesses. It includes a financial dashboard, a searchable customer tab, dated transaction history, local JSON backup/restore, receipt capture with on-device OCR and device-local duplicate transaction-number checks, optional Google Drive backup for ledger data and receipt photos, and GitHub Release checks with in-app update notices and release notes. The current app has no Google app sign-in or Firestore sync.
 
 The app is built with Expo SDK 57, React Native, Expo Router, and TypeScript. Arabic is the default language, with English, RTL support, light/dark themes, and offline-first local storage. Existing Firestore data and rules remain untouched but are not loaded by the app. Google Drive is optional and uses separate owner-managed OAuth configuration; see [GOOGLE_DRIVE_SETUP.md](GOOGLE_DRIVE_SETUP.md). Do not commit secrets or real financial/receipt data.
 

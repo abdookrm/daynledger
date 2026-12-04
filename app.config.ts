@@ -73,7 +73,7 @@ const config: ExpoConfig = {
   owner: "abdookrm",
   name: env.appName,
   slug: env.appSlug,
-  version: "1.1.0",
+  version: "1.2.0",
   extra: {
     ...publicRuntime,
     eas: { projectId: "77f7e605-4ba0-437e-9e08-09ec145bf59b" },
