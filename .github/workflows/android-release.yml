@@ -27,7 +27,8 @@ jobs:
       - name: Checkout release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag_name || github.ref }}
+          # Manual runs use the current main workflow/config; tag pushes use the tagged source.
+          ref: ${{ github.ref }}
 
       - name: Validate EAS configuration
         env:
