@@ -21,6 +21,19 @@
 - **تجربة عربية:** العربية افتراضية مع خيار الإنجليزية، دعم RTL، وضع فاتح/داكن، آلة حاسبة، ومعالجة إدخال النماذج ولوحة المفاتيح.
 - **تحديثات التطبيق:** يفحص التطبيق أحدث GitHub Release عند فتحه، ويعرض تنبيهاً مرة واحدة لكل إصدار جديد. من الإعدادات يمكن إعادة الفحص يدوياً وفتح ملاحظات الإصدار الحالي أو صفحة GitHub لتنزيل APK.
 
+## لقطات من التطبيق
+
+لقطات فعلية من معاينة التطبيق، بعد إزالة شريط المعاينة. قاعدة البيانات في المعاينة فارغة، لذلك تعرض الصور حالة البداية دون أسماء أشخاص أو معاملات حقيقية.
+
+<p align="center">
+  <img src="screenshots/home-dashboard.webp" alt="لوحة المعلومات المالية في DaynLedger" width="49%" />
+  <img src="screenshots/customers-empty-state.webp" alt="تبويب الزبائن وحالة الدفتر الفارغ" width="49%" />
+</p>
+
+<p align="center">
+  <img src="screenshots/settings.webp" alt="إعدادات اللغة والتحديث والنسخ الاحتياطي في DaynLedger" width="70%" />
+</p>
+
 ## التقنية
 
 - Expo SDK 57، React Native، Expo Router، TypeScript.
@@ -138,5 +151,7 @@ firestore.rules       قواعد الوصول إلى Firestore
 **DaynLedger** is an Arabic-first debt and receivables ledger for individuals and small businesses. It includes a financial dashboard, a searchable customer tab, dated transaction history, local JSON backup/restore, receipt capture with on-device OCR and device-local duplicate transaction-number checks, optional Google Drive backup for ledger data and receipt photos, and GitHub Release checks with in-app update notices and release notes. The current app has no Google app sign-in or Firestore sync.
 
 The app is built with Expo SDK 57, React Native, Expo Router, and TypeScript. Arabic is the default language, with English, RTL support, light/dark themes, and offline-first local storage. Existing Firestore data and rules remain untouched but are not loaded by the app. Google Drive is optional and uses separate owner-managed OAuth configuration; see [GOOGLE_DRIVE_SETUP.md](GOOGLE_DRIVE_SETUP.md). Do not commit secrets or real financial/receipt data.
+
+See [the app screenshots](#لقطات-من-التطبيق) for the dashboard, customer list, and settings. The preview database is empty, so no real customer or transaction data is shown.
 
 Install with `pnpm install`. Use `pnpm dev:metro` for web preview; run `pnpm run check`, `pnpm lint`, `pnpm test`, and `pnpm exec expo export --platform web` for validation. See the Arabic sections above for setup, security, project structure, and contribution guidance.
