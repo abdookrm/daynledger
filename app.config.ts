@@ -73,7 +73,10 @@ const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.1.0",
-  extra: publicRuntime,
+  extra: {
+    ...publicRuntime,
+    eas: { projectId: process.env.EXPO_PROJECT_ID ?? "" },
+  },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: [env.scheme, iosGoogleScheme].filter((value): value is string => Boolean(value)),
