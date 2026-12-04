@@ -76,7 +76,7 @@ const config: ExpoConfig = {
   version: "1.1.0",
   extra: {
     ...publicRuntime,
-    eas: { projectId: process.env.EXPO_PROJECT_ID ?? "" },
+    eas: { projectId: "77f7e605-4ba0-437e-9e08-09ec145bf59b" },
   },
   orientation: "portrait",
   icon: "./assets/images/icon.png",

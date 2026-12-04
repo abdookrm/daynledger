@@ -33,10 +33,8 @@ jobs:
       - name: Validate EAS configuration
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
         run: |
           test -n "$EXPO_TOKEN" || { echo "Missing repository secret EXPO_TOKEN"; exit 1; }
-          test -n "$EXPO_PROJECT_ID" || { echo "Missing repository variable EXPO_PROJECT_ID"; exit 1; }
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -57,14 +55,11 @@ jobs:
           pnpm run check
           pnpm test
           pnpm lint
-        env:
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
 
       - name: Build production APK with EAS
         run: pnpm dlx eas-cli@latest build --platform android --profile production --non-interactive --wait
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
 
       - name: Download APK artifact
         run: pnpm dlx eas-cli@latest build:download --platform android --latest --path ./daynledger-${{ github.event.inputs.tag_name || github.ref_name }}.apk
