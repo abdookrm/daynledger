@@ -70,6 +70,7 @@ const publicRuntime = {
 };
 
 const config: ExpoConfig = {
+  owner: "abdookrm",
   name: env.appName,
   slug: env.appSlug,
   version: "1.1.0",
