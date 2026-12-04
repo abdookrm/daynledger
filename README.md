@@ -1,5 +1,12 @@
 # سجل الديون | DaynLedger
 
+<p>
+  <a href="https://github.com/abdookrm/daynledger/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/abdookrm/daynledger/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/abdookrm/daynledger/actions/workflows/android-release.yml"><img alt="Android APK release workflow status" src="https://github.com/abdookrm/daynledger/actions/workflows/android-release.yml/badge.svg"></a>
+  <a href="https://github.com/abdookrm/daynledger/releases"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/abdookrm/daynledger?display_name=tag"></a>
+  <a href="https://github.com/abdookrm/daynledger/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/abdookrm/daynledger"></a>
+</p>
+
 **دفتر ديون ومطالبات عربيّ أولاً، يساعد أصحاب الأعمال الصغيرة والأفراد على متابعة الأرصدة والحركات وإشعارات التحويل بأمان ووضوح.** يدعم العربية والإنجليزية، واتجاه RTL، والعمل المحلي دون اتصال، مع نسخة احتياطية اختيارية ومستقلة عبر Google Drive.
 
 [English overview](#english) · [الميزات](#الميزات) · [التشغيل](#التشغيل) · [الإعداد السحابي](#الإعداد-السحابي) · [البنية](#بنية-المشروع)
@@ -148,10 +155,45 @@ firestore.rules       قواعد الوصول إلى Firestore
 
 ## English
 
-**DaynLedger** is an Arabic-first debt and receivables ledger for individuals and small businesses. It includes a financial dashboard, a searchable customer tab, dated transaction history, local JSON backup/restore, receipt capture with on-device OCR and device-local duplicate transaction-number checks, optional Google Drive backup for ledger data and receipt photos, and GitHub Release checks with in-app update notices and release notes. The current app has no Google app sign-in or Firestore sync.
+**DaynLedger is an offline-first, Arabic-first debt and receivables ledger for individuals and small businesses.** It helps you track who owes you and whom you owe, record payments, and keep transfer receipts alongside the ledger—without requiring an account to use core features.
 
-The app is built with Expo SDK 57, React Native, Expo Router, and TypeScript. Arabic is the default language, with English, RTL support, light/dark themes, and offline-first local storage. Existing Firestore data and rules remain untouched but are not loaded by the app. Google Drive is optional and uses separate owner-managed OAuth configuration; see [GOOGLE_DRIVE_SETUP.md](GOOGLE_DRIVE_SETUP.md). Do not commit secrets or real financial/receipt data.
+### Highlights
 
-See [the app screenshots](#لقطات-من-التطبيق) for the dashboard, customer list, and settings. The preview database is empty, so no real customer or transaction data is shown.
+- **Ledger and history:** A balance dashboard, searchable customer list, and timestamped transaction history with edit, delete, and settlement support.
+- **Receipt capture:** Import or photograph a transfer receipt, extract Arabic/English text on-device, review the detected amount and transaction number, and check for duplicates in the current device's ledger.
+- **Local-first data:** The ledger works offline and is stored on the device. Export or restore a full ZIP backup that includes local receipt images and app preferences.
+- **Optional integrations:** Google Drive backup uses a separate OAuth flow. The app does not provide Google account sign-in or sync the ledger through Firebase Auth or Cloud Firestore.
+- **Built for Arabic:** Arabic is the default language, with English, RTL layouts, light/dark themes, and an in-app calculator.
+- **Release awareness:** The app checks GitHub Releases for updates and links to release notes and APK downloads.
 
-Install with `pnpm install`. Use `pnpm dev:metro` for web preview; run `pnpm run check`, `pnpm lint`, `pnpm test`, and `pnpm exec expo export --platform web` for validation. See the Arabic sections above for setup, security, project structure, and contribution guidance.
+See the [application screenshots](#لقطات-من-التطبيق) for the dashboard, customer list, and settings. The preview database is intentionally empty, so no real customer or transaction information is shown.
+
+### Tech stack
+
+Expo SDK 57 · React Native · Expo Router · TypeScript · AsyncStorage · Vitest · pnpm
+
+### Get started
+
+Requirements: Node.js 22 and pnpm 9.12.0.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev:metro
+```
+
+Run the project checks before opening a pull request:
+
+```bash
+pnpm run check
+pnpm test
+pnpm lint
+pnpm exec expo export --platform web
+```
+
+### CI and Android releases
+
+The **CI** workflow runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. It installs the locked dependencies, then runs the TypeScript check, tests, lint, and web export. The **Android APK Release** workflow runs when a `v*` tag is pushed or when manually dispatched for an existing tag; it builds a signed production APK with EAS and uploads it to the matching GitHub Release. The APK workflow requires an `EXPO_TOKEN` repository secret and Android signing credentials configured in EAS. The badges at the top link to the workflows and show their latest GitHub Actions status.
+
+### Privacy and contribution notes
+
+The current app is local-first: it does not load historical Firestore records, and duplicate receipt-number checks are limited to the current device. Google Drive is optional and requires owner-managed OAuth configuration; see [GOOGLE_DRIVE_SETUP.md](GOOGLE_DRIVE_SETUP.md). Never commit `.env` files, OAuth tokens, real financial records, or receipt images. Review the Arabic sections above for the full privacy, backup, and contribution guidance. No open-source license has been added yet, so reuse and redistribution are not granted by the repository at this time.
