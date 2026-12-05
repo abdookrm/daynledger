@@ -17,6 +17,8 @@ export type LedgerEntry = {
   occurredAt: string;
   deviceModel: string;
   transactionNumber?: string;
+  transferDate?: string;
+  sourceAccountNumber?: string;
   updatedAt?: string;
   updatedByDevice?: string;
 };

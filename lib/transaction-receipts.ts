@@ -1,4 +1,15 @@
-import type { LedgerEntry } from "@/lib/ledger";
+import type { LedgerEntry, Person } from "@/lib/ledger";
+
+export class DuplicateTransactionError extends Error {
+  constructor(readonly personId?: string) {
+    super("duplicate-transaction");
+    this.name = "DuplicateTransactionError";
+  }
+}
+
+export function duplicateTransactionCustomerName(entry: LedgerEntry | undefined, people: Pick<Person, "id" | "name">[]) {
+  return entry ? people.find((person) => person.id === entry.personId)?.name : undefined;
+}
 
 export function normalizeTransactionNumber(value: string) {
   return value
@@ -12,7 +23,9 @@ export function normalizeTransactionNumber(value: string) {
 export function findDuplicateTransaction(entries: LedgerEntry[], transactionNumber: string) {
   const normalized = normalizeTransactionNumber(transactionNumber);
   if (!normalized) return undefined;
-  return entries.find((entry) => entry.transactionNumber && normalizeTransactionNumber(entry.transactionNumber) === normalized);
+  return entries
+    .filter((entry) => entry.transactionNumber && normalizeTransactionNumber(entry.transactionNumber) === normalized)
+    .reduce<LedgerEntry | undefined>((earliest, entry) => !earliest || entry.occurredAt < earliest.occurredAt ? entry : earliest, undefined);
 }
 
 function normalizeOcrDigits(value: string) {

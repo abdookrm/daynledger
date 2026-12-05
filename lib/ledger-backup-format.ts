@@ -25,6 +25,12 @@ function requiredText(value: unknown, field: string, maxLength: number) {
   return value;
 }
 
+function optionalText(value: unknown, field: string, maxLength: number) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > maxLength) throw new Error(`قيمة الحقل «${field}» غير صالحة.`);
+  return value.trim() || undefined;
+}
+
 function validDate(value: unknown, field: string) {
   const date = requiredText(value, field, 80);
   const timestamp = Date.parse(date);
@@ -92,6 +98,10 @@ export function parseBackupJson(source: string): LedgerData {
       transactionNumbers.add(normalizedNumber);
       entry.transactionNumber = transactionNumber;
     }
+    const transferDate = optionalText(value.transferDate, "تاريخ التحويل", 80);
+    if (transferDate) entry.transferDate = transferDate;
+    const sourceAccountNumber = optionalText(value.sourceAccountNumber, "رقم الحساب المحول منه", 180);
+    if (sourceAccountNumber) entry.sourceAccountNumber = sourceAccountNumber;
     if (value.updatedAt !== undefined) {
       entry.updatedAt = validDate(value.updatedAt, "تاريخ تعديل الحركة");
       entry.updatedByDevice = requiredText(value.updatedByDevice, "جهاز تعديل الحركة", 240);

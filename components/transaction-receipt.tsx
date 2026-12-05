@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { CameraCaptureSheet } from "@/components/camera-capture";
 import { useLocale } from "@/lib/i18n";
-import { amountCandidateFromOcr, findDuplicateTransaction, validateReceiptFields } from "@/lib/transaction-receipts";
+import { amountCandidateFromOcr, DuplicateTransactionError, duplicateTransactionCustomerName, findDuplicateTransaction, validateReceiptFields } from "@/lib/transaction-receipts";
 import { recognizeReceiptLines } from "@/lib/receipt-ocr";
 import type { EntryKind, LedgerEntry, Person } from "@/lib/ledger";
 import { Text, TextInput, View } from "@/components/locale-native";
@@ -20,7 +20,7 @@ type Props = {
   entries: LedgerEntry[];
   palette: Palette;
   onClose: () => void;
-  onSubmit: (personId: string, kind: EntryKind, amount: number, note: string, transactionNumber: string, imageUri: string) => Promise<void>;
+  onSubmit: (personId: string, kind: EntryKind, amount: number, note: string, transactionNumber: string, imageUri: string, transferDate: string, sourceAccountNumber: string) => Promise<void>;
 };
 
 export function TransactionReceiptSheet({ visible, person, people, initialImageUri, entries, palette, onClose, onSubmit }: Props) {
@@ -30,6 +30,8 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
   const [kind, setKind] = useState<EntryKind>("payment");
   const [amount, setAmount] = useState("");
   const [transactionNumber, setTransactionNumber] = useState("");
+  const [transferDate, setTransferDate] = useState("");
+  const [sourceAccountNumber, setSourceAccountNumber] = useState("");
   const [note, setNote] = useState("");
   const [imageUri, setImageUri] = useState("");
   const [lines, setLines] = useState<string[]>([]);
@@ -61,10 +63,20 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
   useEffect(() => { if (!initialImageUri) return; const timer = setTimeout(() => receivePhoto(initialImageUri), 0); return () => clearTimeout(timer); }, [initialImageUri]);
   const chooseImage = async () => { const r = await DocumentPicker.getDocumentAsync({ type: ["image/*"], copyToCacheDirectory: true }); if (!r.canceled && r.assets[0]) receivePhoto(r.assets[0].uri); };
 
-  const assignSelected = (field: "number" | "amount") => {
+  const assignSelected = (field: "number" | "amount" | "transferDate" | "sourceAccountNumber") => {
     if (!selectedLine) return;
     if (field === "number") setTransactionNumber(selectedLine.trim());
-    else setAmount(amountCandidateFromOcr(selectedLine));
+    else if (field === "amount") setAmount(amountCandidateFromOcr(selectedLine));
+    else if (field === "transferDate") setTransferDate(selectedLine.trim());
+    else setSourceAccountNumber(selectedLine.trim());
+  };
+
+  const duplicateMessage = (number: string, duplicatePersonId?: string) => {
+    const duplicate = findDuplicateTransaction(entries, number);
+    const customerName = (duplicatePersonId ? people.find((item) => item.id === duplicatePersonId)?.name : undefined)
+      ?? duplicateTransactionCustomerName(duplicate, people)
+      ?? t("زبون غير معروف");
+    return t("رقم العملية {number} مسجل مسبقاً باسم الزبون {person}. لم تُضف الحركة.", { number, person: customerName });
   };
 
   const submit = async () => {
@@ -74,8 +86,9 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
       setMessageIsError(true);
       return;
     }
-    if (findDuplicateTransaction(entries, validated.transactionNumber)) {
-      setMessage(t("تم اكتشاف تكرار رقم العملية {number}. لم تُضف الحركة.", { number: validated.transactionNumber }));
+    const duplicate = findDuplicateTransaction(entries, validated.transactionNumber);
+    if (duplicate) {
+      setMessage(duplicateMessage(validated.transactionNumber, duplicate.personId));
       setMessageIsError(true);
       return;
     }
@@ -84,11 +97,11 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
     setMessage("");
     setMessageIsError(false);
     try {
-      await onSubmit(personId, kind, validated.amount, note, validated.transactionNumber, imageUri);
+      await onSubmit(personId, kind, validated.amount, note, validated.transactionNumber, imageUri, transferDate.trim(), sourceAccountNumber.trim());
       onClose();
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
-      if (code === "duplicate-transaction") setMessage(t("تم اكتشاف تكرار رقم العملية {number}. لم تُضف الحركة.", { number: validated.transactionNumber }));
+      if (code === "duplicate-transaction") setMessage(duplicateMessage(validated.transactionNumber, error instanceof DuplicateTransactionError ? error.personId : undefined));
       else setMessage(t("تعذر حفظ الحركة على هذا الجهاز. حاول مجدداً."));
       setMessageIsError(true);
     } finally {
@@ -114,16 +127,20 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
               <View style={[styles.info, { backgroundColor: palette.card, borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}><Ionicons name="shield-checkmark-outline" size={18} color={fieldStatusColor} /><Text style={{ color: fieldStatusColor, fontWeight: "700", flex: 1, textAlign: isRTL ? "right" : "left" }}>{fieldStatus}</Text></View>
               <Text style={[styles.warning, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("يُفحص تكرار رقم العملية ضمن سجل هذا الجهاز فقط؛ لا يوجد تحقق بين الأجهزة.")}</Text>
-              <Text style={[styles.help, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("تُقرأ الصورة على الهاتف فقط. اختر السطر الذي يمثل رقم العملية والسطر الذي يمثل المبلغ، ثم راجع القيم قبل الحفظ.")}</Text>
+              <Text style={[styles.help, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("تُقرأ الصورة على الهاتف فقط. اختر السطر الذي يمثل رقم العملية أو المبلغ أو تاريخ التحويل أو رقم الحساب المحول منه، ثم راجع القيم قبل الحفظ.")}</Text>
               {imageUri ? <View style={[styles.preview, { borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}><Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" /><View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: isRTL ? "right" : "left" }}>{reading ? t("قراءة النص محلياً…") : t("الصورة جاهزة للمراجعة")}</Text><Text style={{ color: palette.muted, fontSize: 11, marginTop: 5, textAlign: isRTL ? "right" : "left" }}>{t("هذه الصورة لم تُرفع؛ تتم قراءة النص على الهاتف.")}</Text></View></View> : null}
               <View style={{flexDirection:"row-reverse",gap:8,marginTop:8}}><Pressable onPress={() => setCameraVisible(true)} style={[styles.cameraButton,{flex:1,backgroundColor:palette.card,borderColor:palette.border,flexDirection:"row-reverse"}]}><Ionicons name="camera-outline" size={20} color={palette.green}/><Text style={{color:palette.green,fontWeight:"800"}}>تصوير</Text></Pressable><Pressable onPress={()=>{void chooseImage()}} style={[styles.cameraButton,{flex:1,backgroundColor:palette.card,borderColor:palette.border,flexDirection:"row-reverse"}]}><Ionicons name="folder-open-outline" size={20} color={palette.green}/><Text style={{color:palette.green,fontWeight:"800"}}>اختيار صورة</Text></Pressable></View>
               {lines.length ? <View style={[styles.linesBox, { backgroundColor: palette.card, borderColor: palette.border }]}>
                 <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("النصوص المقروءة من الصورة")}</Text>
-                <Text style={[styles.subHint, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("اختر السطر الذي يمثل رقم العملية ثم اربطه بالحقل المناسب.")}</Text>
+                <Text style={[styles.subHint, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("اختر السطر المقروء ثم اربطه برقم العملية أو المبلغ أو تاريخ التحويل أو رقم الحساب المحول منه.")}</Text>
                 {lines.map((line, index) => <Pressable key={`${index}-${line}`} onPress={() => setSelectedLine(line)} style={[styles.ocrLine, { backgroundColor: selectedLine === line ? palette.paleGreen : palette.bg, borderColor: selectedLine === line ? palette.green : palette.border }]}><Text style={{ color: palette.text, textAlign: isRTL ? "right" : "left" }}>{line}</Text></Pressable>)}
                 <View style={[styles.assignRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
                   <Pressable disabled={!selectedLine} onPress={() => assignSelected("number")} style={[styles.assignButton, { borderColor: palette.border, opacity: selectedLine ? 1 : 0.5 }]}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "center" }}>{t("استخدام كرقم العملية")}</Text></Pressable>
                   <Pressable disabled={!selectedLine} onPress={() => assignSelected("amount")} style={[styles.assignButton, { borderColor: palette.border, opacity: selectedLine ? 1 : 0.5 }]}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "center" }}>{t("استخدام كمبلغ")}</Text></Pressable>
+                </View>
+                <View style={[styles.assignRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
+                  <Pressable disabled={!selectedLine} onPress={() => assignSelected("transferDate")} style={[styles.assignButton, { borderColor: palette.border, opacity: selectedLine ? 1 : 0.5 }]}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "center" }}>{t("استخدام كتاريخ التحويل")}</Text></Pressable>
+                  <Pressable disabled={!selectedLine} onPress={() => assignSelected("sourceAccountNumber")} style={[styles.assignButton, { borderColor: palette.border, opacity: selectedLine ? 1 : 0.5 }]}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "center" }}>{t("استخدام كرقم الحساب المحول منه")}</Text></Pressable>
                 </View>
               </View> : null}
 
@@ -163,6 +180,10 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
               <TextInput value={transactionNumber} onChangeText={setTransactionNumber} maxLength={180} autoCapitalize="characters" placeholder={t("اكتب رقم العملية أو اختره من النص المقروء")} placeholderTextColor={palette.muted} style={[styles.input, { backgroundColor: palette.input, color: palette.text, borderColor: palette.border, textAlign: isRTL ? "right" : "left" }]} returnKeyType="next" />
               <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("المبلغ")}</Text>
               <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={palette.muted} style={[styles.input, { backgroundColor: palette.input, color: palette.text, borderColor: palette.border, textAlign: isRTL ? "right" : "left" }]} />
+              <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("تاريخ التحويل (اختياري)")}</Text>
+              <TextInput value={transferDate} onChangeText={setTransferDate} maxLength={80} placeholder={t("اختر التاريخ من النص المقروء أو اكتبه") } placeholderTextColor={palette.muted} style={[styles.input, { backgroundColor: palette.input, color: palette.text, borderColor: palette.border, textAlign: isRTL ? "right" : "left", writingDirection: "ltr" }]} returnKeyType="next" />
+              <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("رقم الحساب المحول منه (اختياري)")}</Text>
+              <TextInput value={sourceAccountNumber} onChangeText={setSourceAccountNumber} maxLength={180} autoCapitalize="characters" placeholder={t("اختر الرقم من النص المقروء أو اكتبه") } placeholderTextColor={palette.muted} style={[styles.input, { backgroundColor: palette.input, color: palette.text, borderColor: palette.border, textAlign: isRTL ? "right" : "left", writingDirection: "ltr" }]} returnKeyType="next" />
               <Text style={[styles.label, { color: palette.muted, textAlign: isRTL ? "right" : "left" }]}>{t("ملاحظة (اختياري)")}</Text>
               <TextInput value={note} onChangeText={setNote} placeholder={t("سبب الحركة أو تفاصيلها")} placeholderTextColor={palette.muted} style={[styles.input, { backgroundColor: palette.input, color: palette.text, borderColor: palette.border, textAlign: isRTL ? "right" : "left" }]} returnKeyType="done" />
               {message ? <Text style={[styles.message, { color: messageIsError ? palette.red : palette.muted, textAlign: isRTL ? "right" : "left" }]}>{message}</Text> : null}

@@ -8,14 +8,14 @@ import { isTransientFirestoreError, retryFirestoreWrite } from "@/lib/firestore-
 import type { EntryKind, LedgerData, LedgerEntry } from "@/lib/ledger";
 import { firebaseAuth, firestore } from "@/lib/firebase";
 import { readGuestLedgerSnapshot, useLedger } from "@/hooks/use-ledger";
-import { findDuplicateTransaction } from "@/lib/transaction-receipts";
+import { DuplicateTransactionError, findDuplicateTransaction } from "@/lib/transaction-receipts";
 import { transactionIndexId } from "@/lib/transaction-index";
 import { transactionReservationBatches } from "@/lib/transaction-sync";
 
 type LedgerController = ReturnType<typeof useLedger>;
 export type CloudSyncStatus = "local" | "syncing" | "synced" | "offline" | "error";
 type FirestoreLedgerDocument = { schemaVersion: 1; updatedAt: number; data: LedgerData };
-export type ReceiptEntryInput = { personId: string; kind: EntryKind; amount: number; note: string; deviceModel: string; transactionNumber: string };
+export type ReceiptEntryInput = { personId: string; kind: EntryKind; amount: number; note: string; deviceModel: string; transactionNumber: string; transferDate?: string; sourceAccountNumber?: string };
 
 function parseFirestoreData(value: unknown): LedgerData {
   const synthetic = JSON.stringify({
@@ -251,7 +251,8 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
     appendReceipt.current = async (input) => {
       if (!active || statusRef.current !== "synced" || !networkAvailableRef.current) throw new Error("cloud-not-synced");
       const local = current.current;
-      if (findDuplicateTransaction(local.entries, input.transactionNumber)) throw new Error("duplicate-transaction");
+      const localDuplicate = findDuplicateTransaction(local.entries, input.transactionNumber);
+      if (localDuplicate) throw new DuplicateTransactionError(localDuplicate.personId);
       const indexId = await transactionIndexId(input.transactionNumber);
       const indexRef = doc(database, "users", uid, "transactionIds", indexId);
       const occurredAt = new Date().toISOString();
@@ -264,13 +265,15 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
         occurredAt,
         deviceModel: input.deviceModel,
         transactionNumber: input.transactionNumber.trim(),
+        ...(input.transferDate?.trim() ? { transferDate: input.transferDate.trim() } : {}),
+        ...(input.sourceAccountNumber?.trim() ? { sourceAccountNumber: input.sourceAccountNumber.trim() } : {}),
       };
       const committed = await runTransaction(database, async (transaction) => {
         const [reservation, ledgerSnapshot] = await Promise.all([
           transaction.get(indexRef),
           transaction.get(documentRef),
         ]);
-        if (reservation.exists()) throw new Error("duplicate-transaction");
+        if (reservation.exists()) throw new DuplicateTransactionError(reservation.data().personId);
 
         let baseData: LedgerData;
         let baseRevision = 0;
@@ -281,7 +284,8 @@ export function useLedgerSync(user: User | null, ledger: LedgerController) {
           }
           baseData = parseFirestoreData(remote.data);
           baseRevision = remote.updatedAt;
-          if (findDuplicateTransaction(baseData.entries, input.transactionNumber)) throw new Error("duplicate-transaction");
+          const duplicate = findDuplicateTransaction(baseData.entries, input.transactionNumber);
+          if (duplicate) throw new DuplicateTransactionError(duplicate.personId);
         } else {
           baseData = { people: local.people, entries: local.entries };
           baseRevision = local.updatedAt;

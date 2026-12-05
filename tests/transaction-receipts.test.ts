@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { amountCandidateFromOcr, findDuplicateTransaction, normalizeTransactionNumber, validateReceiptFields } from "../lib/transaction-receipts";
-import type { LedgerEntry } from "../lib/ledger";
+import { amountCandidateFromOcr, duplicateTransactionCustomerName, findDuplicateTransaction, normalizeTransactionNumber, validateReceiptFields } from "../lib/transaction-receipts";
+import type { LedgerEntry, Person } from "../lib/ledger";
 
 const entry: LedgerEntry = {
   id: "e1",
@@ -14,11 +14,22 @@ const entry: LedgerEntry = {
   transactionNumber: " ٠٠١-AB ٢٣ ",
 };
 
+const people: Person[] = [
+  { id: "p1", name: "سارة", direction: "receivable", createdAt: "2026-11-14T09:00:00.000Z" },
+  { id: "p2", name: "عمر", direction: "payable", createdAt: "2026-11-14T09:00:00.000Z" },
+];
+
 describe("transaction receipt values", () => {
   it("normalizes Arabic digits, spacing and case for duplicate matching", () => {
     expect(normalizeTransactionNumber("001-ab 23")).toBe("001-AB23");
     expect(findDuplicateTransaction([entry], "001-AB23")?.id).toBe("e1");
     expect(findDuplicateTransaction([entry], "001-AB24")).toBeUndefined();
+  });
+
+  it("resolves the customer attached to the first matching transaction", () => {
+    const laterDuplicate = { ...entry, id: "e2", personId: "p2", occurredAt: "2026-11-15T10:00:00.000Z" };
+    const duplicate = findDuplicateTransaction([laterDuplicate, entry], "001-AB23");
+    expect(duplicateTransactionCustomerName(duplicate, people)).toBe("سارة");
   });
 
   it("reads Arabic decimal and thousands separators", () => {

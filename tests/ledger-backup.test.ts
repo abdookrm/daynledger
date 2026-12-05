@@ -14,6 +14,8 @@ const sample: LedgerData = {
     occurredAt: "2026-11-13T10:05:00.000Z",
     deviceModel: "Google Pixel",
     transactionNumber: "TRX-2026-001",
+    transferDate: "١٣/١١/٢٠٢٦",
+    sourceAccountNumber: "SA0380000000608010167519",
     updatedAt: "2026-11-13T11:00:00.000Z",
     updatedByDevice: "Samsung Galaxy",
   }],
@@ -27,6 +29,15 @@ describe("portable ledger backups", () => {
   it("accepts an empty optional movement note", () => {
     const withoutNote = { ...sample, entries: [{ ...sample.entries[0], note: "" }] };
     expect(parseBackupJson(createBackupJson(withoutNote)).entries[0].note).toBe("");
+  });
+
+  it("accepts legacy entries without transfer metadata", () => {
+    const legacy = JSON.parse(createBackupJson(sample)) as { data: LedgerData };
+    delete legacy.data.entries[0].transferDate;
+    delete legacy.data.entries[0].sourceAccountNumber;
+    const restored = parseBackupJson(JSON.stringify(legacy));
+    expect(restored.entries[0].transferDate).toBeUndefined();
+    expect(restored.entries[0].sourceAccountNumber).toBeUndefined();
   });
 
   it("rejects unknown backup formats and malformed JSON", () => {

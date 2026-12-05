@@ -17,7 +17,7 @@ import type { AppRelease } from "@/lib/app-updates";
 import { exportLedgerBackup, pickLedgerBackup } from "@/lib/ledger-backup";
 import { exportFullBackup, restoreFullBackup } from "@/lib/full-backup";
 import { formatAmount, settlementMovementForBalance, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
-import { findDuplicateTransaction } from "@/lib/transaction-receipts";
+import { DuplicateTransactionError, findDuplicateTransaction } from "@/lib/transaction-receipts";
 import { deleteReceiptArchive } from "@/lib/receipt-archive";
 import { useThemeContext } from "@/lib/theme-provider";
 import { useLocale } from "@/lib/i18n";
@@ -87,11 +87,12 @@ export default function HomeScreen() {
   const addEntry = (kind: EntryKind, amount: number, note: string) => {
     if (entryPerson) ledger.addEntry(entryPerson.id, kind, amount, note, deviceModel);
   };
-  const addReceiptEntry = async (personId: string, kind: EntryKind, value: number, note: string, transactionNumber: string, imageUri: string) => {
+  const addReceiptEntry = async (personId: string, kind: EntryKind, value: number, note: string, transactionNumber: string, imageUri: string, transferDate: string, sourceAccountNumber: string) => {
     const selectedPerson = ledger.people.find((item) => item.id === personId);
     if (!selectedPerson) return;
-    if (findDuplicateTransaction(ledger.entries, transactionNumber)) throw new Error("duplicate-transaction");
-    ledger.addEntry(selectedPerson.id, kind, value, note, deviceModel, transactionNumber);
+    const duplicate = findDuplicateTransaction(ledger.entries, transactionNumber);
+    if (duplicate) throw new DuplicateTransactionError(duplicate.personId);
+    ledger.addEntry(selectedPerson.id, kind, value, note, deviceModel, transactionNumber, transferDate, sourceAccountNumber);
   };
   const openCalculator = (fromEntry: boolean) => {
     setCalculatorSession((current) => current + 1);

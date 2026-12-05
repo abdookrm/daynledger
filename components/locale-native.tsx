@@ -21,11 +21,12 @@ export function Text({ style, children, ...props }: TextProps) {
 export function TextInput({ style, placeholder, textAlign, accessibilityLabel, ...props }: TextInputProps) {
   const { isRTL, t } = useLocale();
   const styledAlign = (StyleSheet.flatten(style) as TextStyle | undefined)?.textAlign;
+  const styledDirection = (StyleSheet.flatten(style) as TextStyle | undefined)?.writingDirection;
   const requestedAlign = textAlign ?? styledAlign;
   const align: TextInputProps["textAlign"] = requestedAlign === "right" || requestedAlign === "left"
     ? (isRTL ? "right" : "left")
     : requestedAlign === "center" ? "center" : (isRTL ? "right" : "left");
-  return <NativeTextInput {...props} placeholder={placeholder ? t(placeholder) : undefined} textAlign={align} accessibilityLabel={accessibilityLabel ? t(accessibilityLabel) : undefined} style={[style, { writingDirection: isRTL ? "rtl" : "ltr" }]} />;
+  return <NativeTextInput {...props} placeholder={placeholder ? t(placeholder) : undefined} textAlign={align} accessibilityLabel={accessibilityLabel ? t(accessibilityLabel) : undefined} style={[style, { writingDirection: styledDirection ?? (isRTL ? "rtl" : "ltr") }]} />;
 }
 
 export function View({ style, ...props }: ViewProps) {
