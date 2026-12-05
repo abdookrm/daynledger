@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { amountCandidateFromOcr, duplicateTransactionCustomerName, findDuplicateTransaction, normalizeTransactionNumber, validateReceiptFields } from "../lib/transaction-receipts";
+import { amountCandidateFromOcr, duplicateTransactionCustomerName, findDuplicateTransaction, normalizeSourceAccountNumber, normalizeTransactionNumber, validateReceiptFields } from "../lib/transaction-receipts";
 import type { LedgerEntry, Person } from "../lib/ledger";
 
 const entry: LedgerEntry = {
@@ -24,6 +24,12 @@ describe("transaction receipt values", () => {
     expect(normalizeTransactionNumber("001-ab 23")).toBe("001-AB23");
     expect(findDuplicateTransaction([entry], "001-AB23")?.id).toBe("e1");
     expect(findDuplicateTransaction([entry], "001-AB24")).toBeUndefined();
+  });
+
+  it("normalizes source account numbers for partial Arabic and Latin searches", () => {
+    expect(normalizeSourceAccountNumber(" SA ٠٣٨-۰۰۰ ٠٠٦ ")).toBe("SA038000006");
+    expect(normalizeSourceAccountNumber("sa038")).toBe("SA038");
+    expect(normalizeSourceAccountNumber("SA٠٣٨-٠٠٠").includes(normalizeSourceAccountNumber("sa 038"))).toBe(true);
   });
 
   it("resolves the customer attached to the first matching transaction", () => {

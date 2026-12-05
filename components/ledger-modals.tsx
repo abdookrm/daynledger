@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { releaseNotesAsText, type AppRelease } from "@/lib/app-updates";
 import { evaluateExpression, formatAmount, formatDateTime, normalizeDigits, type DebtDirection, type EntryKind, type LedgerEntry, type Person } from "@/lib/ledger";
+import { normalizeSourceAccountNumber } from "@/lib/transaction-receipts";
 import { Text, TextInput, View } from "@/components/locale-native";
 import { translateText, useLocale, type Language } from "@/lib/i18n";
 
@@ -120,9 +121,18 @@ export function CalculatorSheet({ visible, onClose, onUse, palette }: { visible:
 }
 
 export function PersonHistorySheet({ visible, person, entries, balance, onClose, onAdd, onScanReceipt, onArchive, onEdit, onEditName, onDeletePerson, onSettle, onDelete, palette }: { visible: boolean; person: Person | null; entries: LedgerEntry[]; balance: number; onClose: () => void; onAdd: () => void; onScanReceipt: () => void; onArchive: () => void; onEdit: (entry: LedgerEntry) => void; onEditName: () => void; onDeletePerson: () => void; onSettle: () => void; onDelete: (entry: LedgerEntry) => void; palette: Palette }) {
-  const { language } = useLocale();
-  const ordered = useMemo(() => [...entries].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)), [entries]);
-  return <Sheet visible={visible && !!person} onClose={onClose} title="تفاصيل الحساب" palette={palette}>
+  const { language, isRTL, t } = useLocale();
+  const [accountSearchState, setAccountSearchState] = useState({ personId: person?.id ?? "", query: "" });
+  const accountSearch = accountSearchState.personId === person?.id ? accountSearchState.query : "";
+  const setAccountSearch = (query: string) => setAccountSearchState({ personId: person?.id ?? "", query });
+  const closeHistory = () => { setAccountSearchState({ personId: "", query: "" }); onClose(); };
+  const ordered = useMemo(() => {
+    const query = normalizeSourceAccountNumber(accountSearch);
+    return [...entries]
+      .filter((entry) => !query || normalizeSourceAccountNumber(entry.sourceAccountNumber ?? "").includes(query))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  }, [entries, accountSearch]);
+  return <Sheet visible={visible && !!person} onClose={closeHistory} title="تفاصيل الحساب" palette={palette}>
     <View style={[styles.personHero, { backgroundColor: palette.card, borderColor: palette.border }]}>
       <View style={[styles.avatar, { backgroundColor: palette.paleGreen }]}><Text style={{ color: palette.green, fontSize: 18, fontWeight: "800" }}>{person?.name.slice(0, 1) || "؟"}</Text></View>
       <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontSize: 17, fontWeight: "800", textAlign: "right" }}>{person?.name}</Text><Text style={{ color: palette.muted, fontSize: 12, textAlign: "right", marginTop: 5 }}>{person?.direction === "receivable" ? "مستحق لي" : "مطلوب مني"}</Text></View>
@@ -134,8 +144,25 @@ export function PersonHistorySheet({ visible, person, entries, balance, onClose,
       <Pressable onPress={onArchive} style={[styles.personAction, { backgroundColor: palette.card, borderColor: palette.border }]}><Ionicons name="images-outline" size={16} color={palette.green} /><Text style={{ color: palette.text, fontSize: 12, fontWeight: "700" }}>صور الإشعارات</Text></Pressable>
     </View>
     <View style={styles.historyHeader}><Text style={{ color: palette.text, fontWeight: "800", fontSize: 15 }}>سجل الحركات</Text><View style={styles.historyActions}><Pressable onPress={onScanReceipt} style={styles.addSmall}><Ionicons name="camera-outline" size={16} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>تصوير إيصال</Text></Pressable><Pressable onPress={onAdd} style={styles.addSmall}><Ionicons name="add" size={17} color={palette.green} /><Text style={{ color: palette.green, fontWeight: "700" }}>حركة جديدة</Text></Pressable></View></View>
+    <View style={[styles.historySearch, { backgroundColor: palette.input, borderColor: palette.border, flexDirection: isRTL ? "row-reverse" : "row" }]}>
+      <Ionicons name="search-outline" size={18} color={palette.muted} />
+      <TextInput
+        accessibilityLabel={t("بحث برقم الحساب المحول منه")}
+        value={accountSearch}
+        onChangeText={setAccountSearch}
+        placeholder={t("بحث برقم الحساب المحول منه")}
+        placeholderTextColor={palette.muted}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        maxLength={180}
+        returnKeyType="search"
+        style={[styles.historySearchInput, { color: palette.text, textAlign: isRTL ? "right" : "left", writingDirection: "ltr" }]}
+      />
+      {accountSearch ? <Pressable onPress={() => setAccountSearch("")} accessibilityRole="button" accessibilityLabel={t("مسح البحث")} hitSlop={8}><Ionicons name="close-circle" size={19} color={palette.muted} /></Pressable> : null}
+    </View>
+    <Text style={{ color: palette.muted, fontSize: 10, textAlign: isRTL ? "right" : "left", marginTop: 5, marginBottom: 8 }}>{t("يمكنك إدخال جزء من الرقم؛ تُتجاهل المسافات والشرطات.")}</Text>
     <ScrollView style={{ maxHeight: 330 }} showsVerticalScrollIndicator={false}>
-      {ordered.length === 0 ? <View style={styles.emptyHistory}><Ionicons name="receipt-outline" size={24} color={palette.muted} /><Text style={{ color: palette.muted, marginTop: 8 }}>لا توجد حركات بعد</Text></View> : ordered.map((entry) => <View key={entry.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
+      {ordered.length === 0 ? <View style={styles.emptyHistory}><Ionicons name={entries.length ? "search-outline" : "receipt-outline"} size={24} color={palette.muted} /><Text style={{ color: palette.muted, marginTop: 8, textAlign: "center" }}>{entries.length ? t("لا توجد حركات تطابق رقم الحساب.") : t("لا توجد حركات بعد")}</Text></View> : ordered.map((entry) => <View key={entry.id} style={[styles.historyRow, { borderBottomColor: palette.border }]}>
         <View style={{ flex: 1 }}><Text style={{ color: palette.text, fontWeight: "700", textAlign: "right" }}>{entry.kind === "debt" ? "مبلغ مضاف" : "سداد"}{entry.note ? ` · ${entry.note}` : ""}</Text>{entry.transactionNumber ? <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>رقم العملية: {entry.transactionNumber}</Text> : null}{entry.transferDate ? <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}><Text>تاريخ التحويل</Text>: {entry.transferDate}</Text> : null}{entry.sourceAccountNumber ? <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}><Text>رقم الحساب المحول منه</Text>: {entry.sourceAccountNumber}</Text> : null}<Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 4 }}>{formatDateTime(entry.occurredAt, language)} · {entry.deviceModel}</Text>{entry.updatedAt && <Text style={{ color: palette.muted, fontSize: 10, textAlign: "right", marginTop: 3 }}>عُدلت {formatDateTime(entry.updatedAt, language)} · {entry.updatedByDevice}</Text>}</View>
         <View style={{ alignItems: "flex-end", gap: 7 }}><Text style={{ color: entry.kind === "debt" ? palette.green : palette.red, fontWeight: "800" }}>{entry.kind === "debt" ? "+" : "−"}{formatAmount(entry.amount, language)}</Text><View style={styles.entryActions}><Pressable onPress={() => onEdit(entry)} hitSlop={8} accessibilityLabel="تعديل الحركة"><Ionicons name="create-outline" size={17} color={palette.green} /></Pressable><Pressable onPress={() => onDelete(entry)} hitSlop={8} accessibilityLabel="حذف الحركة"><Ionicons name="trash-outline" size={16} color={palette.muted} /></Pressable></View></View>
       </View>)}
@@ -283,6 +310,8 @@ const styles = StyleSheet.create({
   personHero: { borderRadius: 17, padding: 13, flexDirection: "row-reverse", alignItems: "center", gap: 11, borderWidth: 1 },
   avatar: { width: 43, height: 43, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   historyHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 21, marginBottom: 8 },
+  historySearch: { minHeight: 46, borderWidth: 1, borderRadius: 13, alignItems: "center", gap: 9, paddingHorizontal: 12 },
+  historySearchInput: { flex: 1, minHeight: 44, paddingVertical: 8, fontSize: 13 },
   historyActions: { flexDirection: "row-reverse", alignItems: "center", gap: 12 },
   addSmall: { flexDirection: "row-reverse", alignItems: "center", gap: 3 },
   historyRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },

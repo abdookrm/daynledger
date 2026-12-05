@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import Constants from "expo-constants";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import { Image, Platform, Pressable, ScrollView, StatusBar, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -21,15 +21,12 @@ import { DuplicateTransactionError, findDuplicateTransaction } from "@/lib/trans
 import { deleteReceiptArchive } from "@/lib/receipt-archive";
 import { useThemeContext } from "@/lib/theme-provider";
 import { useLocale } from "@/lib/i18n";
-import { Text, TextInput, View } from "@/components/locale-native";
+import { Text, View } from "@/components/locale-native";
 
 const THEMES = {
   light: { bg: "#F5F6F2", card: "#FFFFFF", text: "#17251F", muted: "#77837C", border: "#E5EAE5", green: "#16745B", deep: "#115B48", paleGreen: "#E6F2EB", red: "#C65D4D", paleRed: "#F9EAE7", input: "#F8F9F7", white: "#FFFFFF", track: "#E9EDE9" },
   dark: { bg: "#111A16", card: "#1A2620", text: "#F1F5F1", muted: "#A0ADA4", border: "#2A3931", green: "#6BC79F", deep: "#173E30", paleGreen: "#203C30", red: "#EF9385", paleRed: "#402923", input: "#202D26", white: "#FFFFFF", track: "#2A3931" },
 };
-
-type Filter = "all" | DebtDirection;
-const FILTERS: { id: Filter; title: string }[] = [{ id: "all", title: "الكل" }, { id: "receivable", title: "لي" }, { id: "payable", title: "علي" }];
 
 export default function HomeScreen() {
   const { language, setLanguage, t } = useLocale();
@@ -40,8 +37,6 @@ export default function HomeScreen() {
   const weeklyBackup = useWeeklyBackup(drive.connected);
   const appVersion = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? "1.1.0";
   const appUpdates = useAppUpdates(appVersion, ledger.ready);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
   const [addPersonVisible, setAddPersonVisible] = useState(false);
   const [entryPerson, setEntryPerson] = useState<Person | null>(null);
   const [historyPerson, setHistoryPerson] = useState<Person | null>(null);
@@ -70,11 +65,6 @@ export default function HomeScreen() {
     const release = await appUpdates.showCurrentVersionInfo();
     if (release) setReleaseDialog(release);
   };
-
-  const peopleWithBalance = useMemo(() => ledger.people
-    .filter((person) => filter === "all" || person.direction === filter)
-    .filter((person) => !search.trim() || person.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-    .sort((a, b) => Math.abs(ledger.balances.get(b.id) ?? 0) - Math.abs(ledger.balances.get(a.id) ?? 0)), [ledger.people, ledger.balances, filter, search]);
 
   const gross = ledger.totals.receivable + ledger.totals.payable;
   const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;

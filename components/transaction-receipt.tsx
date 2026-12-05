@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
@@ -42,7 +42,7 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
 
-  const receivePhoto = (uri: string) => {
+  const receivePhoto = useCallback((uri: string) => {
     setImageUri(uri);
     setLines([]);
     setSelectedLine("");
@@ -58,9 +58,9 @@ export function TransactionReceiptSheet({ visible, person, people, initialImageU
       setMessage(t("تعذر قراءة الصورة. جرّب صورة أوضح أو أدخل القيم يدوياً."));
       setMessageIsError(true);
     }).finally(() => setReading(false));
-  };
+  }, [t]);
 
-  useEffect(() => { if (!initialImageUri) return; const timer = setTimeout(() => receivePhoto(initialImageUri), 0); return () => clearTimeout(timer); }, [initialImageUri]);
+  useEffect(() => { if (!initialImageUri) return; const timer = setTimeout(() => receivePhoto(initialImageUri), 0); return () => clearTimeout(timer); }, [initialImageUri, receivePhoto]);
   const chooseImage = async () => { const r = await DocumentPicker.getDocumentAsync({ type: ["image/*"], copyToCacheDirectory: true }); if (!r.canceled && r.assets[0]) receivePhoto(r.assets[0].uri); };
 
   const assignSelected = (field: "number" | "amount" | "transferDate" | "sourceAccountNumber") => {

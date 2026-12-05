@@ -20,6 +20,10 @@ export function normalizeTransactionNumber(value: string) {
     .toLocaleUpperCase("en-US");
 }
 
+export function normalizeSourceAccountNumber(value: string) {
+  return normalizeTransactionNumber(value).replace(/-/g, "");
+}
+
 export function findDuplicateTransaction(entries: LedgerEntry[], transactionNumber: string) {
   const normalized = normalizeTransactionNumber(transactionNumber);
   if (!normalized) return undefined;

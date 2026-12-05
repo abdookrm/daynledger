@@ -61,12 +61,7 @@ export default function HomeScreen() {
     .filter((person) => !search.trim() || person.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     .sort((a, b) => Math.abs(ledger.balances.get(b.id) ?? 0) - Math.abs(ledger.balances.get(a.id) ?? 0)), [ledger.people, ledger.balances, filter, search]);
 
-  const gross = ledger.totals.receivable + ledger.totals.payable;
-  const receivablePct = gross > 0 ? (ledger.totals.receivable / gross) * 100 : 50;
   const amount = (value: number) => formatAmount(value, language);
-  const today = new Intl.DateTimeFormat(language === "ar" ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  const statusText = ledger.legacyLocalSnapshotAvailable && !ledger.people.length ? "عُثر على نسخة محلية سابقة" : ledger.storageStatus === "error" ? "تعذر الحفظ" : ledger.storageStatus === "saving" ? "جارٍ الحفظ" : "محفوظ محلياً";
-  const statusColor = ledger.storageStatus === "error" ? palette.red : palette.green;
 
   const addPerson = (name: string, direction: DebtDirection) => ledger.addPerson(name, direction);
   const addEntry = (kind: EntryKind, amount: number, note: string) => {
