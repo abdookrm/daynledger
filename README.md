@@ -43,7 +43,7 @@
 
 ## التقنية
 
-- Expo SDK 57، React Native، Expo Router، TypeScript.
+- Expo SDK 58، React Native، Expo Router، TypeScript.
 - AsyncStorage للبيانات المحلية، وGoogle Drive عبر Expo AuthSession/PKCE كتفويض مستقل اختياري.
 - Expo SecureStore لحفظ رمز تجديد Google Drive على الجهاز، وExpo BackgroundTask/TaskManager للنسخ الأسبوعي الأصلي.
 - Expo Camera وDocument Picker وOCR محلي للإيصالات.
@@ -51,7 +51,7 @@
 
 ## التشغيل
 
-المتطلبات: Node.js متوافق مع Expo SDK 57، و`pnpm`، ومحرر يدعم TypeScript. ثبّت الاعتماديات:
+المتطلبات: Node.js متوافق مع Expo SDK 58، و`pnpm`، ومحرر يدعم TypeScript. ثبّت الاعتماديات:
 
 ```bash
 pnpm install
@@ -93,7 +93,7 @@ pnpm exec expo prebuild --no-install
 
 يُبنى APK إنتاجي موقّع عبر EAS Build عند دفع وسم `v*`، ثم يُرفق تلقائياً بإصدار GitHub المطابق. يمكن أيضاً تشغيل **Android APK Release** يدوياً لإرفاق بناء إلى وسم موجود. قبل أول تشغيل، اربط المشروع بحساب Expo واضبط بيانات اعتماد توقيع Android في EAS، ثم أضف GitHub Actions Secret باسم `EXPO_TOKEN` (رمز وصول Expo). معرّف EAS موجود في إعداد التطبيق العام `app.config.ts` ولا يحتاج متغير GitHub منفصلاً. لا تضع رمز Expo أو مفتاح التوقيع في المستودع؛ يحتفظ EAS ببيانات التوقيع ويستخدمها للبناء. بعد ذلك، إنشاء Release/وسم جديد على GitHub يشغّل البناء، وتظهر حالة التنفيذ في تبويب **Actions** ويُرفق APK بالإصدار عند النجاح. البناء يعتمد خدمة EAS السحابية وحسابها، ولا يبدأ حتى تُضبط بيانات الربط والأسرار المطلوبة.
 
-معاينة Expo Go ليست بديلاً عن APK. كما أن هذا المشروع يستخدم Expo SDK 57، وقد يتطلب فتحه عبر Expo Go إصدار SDK أحدث في الهاتف؛ معاينة الويب لا تتأثر.
+معاينة Expo Go ليست بديلاً عن APK. يستخدم المشروع الآن Expo SDK 58 لمواءمة إصدار Expo Go الحالي؛ يتطلب تأكيد فتحه الفعلي مسح رمز المعاينة من هاتف، بينما لا تتأثر معاينة الويب.
 
 ## التخزين المحلي وGoogle Drive
 
@@ -170,7 +170,7 @@ See the [application screenshots](#لقطات-من-التطبيق) for the dashb
 
 ### Tech stack
 
-Expo SDK 57 · React Native · Expo Router · TypeScript · AsyncStorage · Vitest · pnpm
+Expo SDK 58 · React Native · Expo Router · TypeScript · AsyncStorage · Vitest · pnpm
 
 ### Get started
 

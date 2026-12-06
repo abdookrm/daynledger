@@ -127,6 +127,11 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-asset",
+    "expo-font",
+    "expo-image",
+    "expo-secure-store",
+    "expo-status-bar",
+    "expo-web-browser",
     "expo-router",
     "expo-background-task",
     "expo-sharing",
